@@ -36,6 +36,11 @@
        <version>${project.version}</version>
     </dependency>
     <dependency>
+       <groupId>net.ssehub.easy</groupId>
+       <artifactId>net.ssehub.easy.producer.eclipse</artifactId>
+       <version>${project.version}</version>
+    </dependency>
+    <dependency>
       <groupId>org.eclipse.platform</groupId>
       <artifactId>org.eclipse.core.runtime</artifactId>
     </dependency>

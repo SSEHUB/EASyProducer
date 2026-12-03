@@ -17,5 +17,13 @@
   <build>
     <sourceDirectory>src</sourceDirectory>
   </build>
- 
+
+  <dependencies>
+    <dependency>
+      <groupId>net.ssehub.easy</groupId>
+      <artifactId>net.ssehub.easy.instantiation.core</artifactId>
+      <version>${project.parent.version}</version>
+    </dependency>
+  </dependencies>
+
  </project>
