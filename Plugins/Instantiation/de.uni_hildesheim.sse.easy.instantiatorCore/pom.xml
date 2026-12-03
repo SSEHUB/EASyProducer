@@ -17,6 +17,22 @@
   <build>
     <sourceDirectory>src</sourceDirectory>
     <directory>bin</directory>
+    <plugins>
+      <plugin>
+        <groupId>org.eclipse.tycho</groupId>
+        <artifactId>target-platform-configuration</artifactId>
+        <configuration>
+          <filters>
+            <!-- The Maven wrapper depends on this bundle. Resolve shared packages from the target platform. -->
+            <filter>
+              <type>eclipse-plugin</type>
+              <id>net.ssehub.easy.libs.maven</id>
+              <removeAll/>
+            </filter>
+          </filters>
+        </configuration>
+      </plugin>
+    </plugins>
   </build>  
   
   <dependencies>

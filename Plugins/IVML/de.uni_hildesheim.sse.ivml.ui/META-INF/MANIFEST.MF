@@ -19,9 +19,9 @@ Require-Bundle: de.uni_hildesheim.sse.ivml;visibility:=reexport,
  net.ssehub.easy.dslCore,
  net.ssehub.easy.dslCore.ui,
  org.eclipse.ui,
- org.eclipse.ui.editors
-Import-Package: org.apache.commons.logging,
- org.apache.log4j
+ org.eclipse.ui.editors,
+ org.apache.commons.logging
+Import-Package: org.apache.log4j
 aService-Component: OSGI-INF/contribution.xml
 Bundle-RequiredExecutionEnvironment: JavaSE-17
 Export-Package: de.uni_hildesheim.sse.ivml.ui.internal,
