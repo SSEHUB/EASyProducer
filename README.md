@@ -49,7 +49,21 @@ If you want to work with the code, please install first the Eclipse Checkstyle p
 
 Having EASy-Producer available as source code, you can also execute EASy-Producer as an Eclipse runtime instance from within Eclipse. We also provide an Eclipse launch configurations in the "launching" folder along with required dropins. Please note that a JDK must be installed and available as installed JRE in Eclipse, i.e., a JRE is not sufficient. 
 
-Recommended build sequence
+Local Maven build
+-----------------
+
+Use JDK 21 and Maven 3.9.7. From the repository root, install the shared parent POM into your local Maven repository before running the reactor build for the first time.
+
+```sh
+mvn -N -f Tools/EasyDependencies/pom.xml install
+mvn clean verify
+```
+
+Reinstall the parent if its POM changes. If you set `-Dmaven.repo.local`, use the same path for both commands. Use `mvn clean install` in the second step to also install the built artifacts locally.
+
+The root POM builds the modules and runs their tests in dependency order. Individual modules can still be built from their own POMs once their parent and required artifacts are available. The Ant scripts and shared Ant configuration are used by CI.
+
+Manual build sequence
 -------------------------
 
 If you want to build EASy-Producer from scratch, please follow the build sequence below
@@ -66,6 +80,7 @@ If you want to build EASy-Producer from scratch, please follow the build sequenc
 Prerequisites: JDK 21, Maven 3.9.7, ANT 1.10.3
 
 Although the individual parts contain ANT build scripts, they are primarily intended for CLI and if the global build properties are not adjusted, they will probably not work in your environment. In such cases it is much easier to go through the subfolders in the sequence tiven in the ANT build scripts and call the maven build specifications separately.
+
 
 Ongoing development
 -------------------

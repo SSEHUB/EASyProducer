@@ -455,6 +455,11 @@
           <detectJavaApiLink>false</detectJavaApiLink> 
           <detectOfflineLinks>false</detectOfflineLinks>
           <doclint>all,-missing</doclint>
+          <tags>
+            <tag><name>model</name><placement>X</placement></tag>
+            <tag><name>generated</name><placement>X</placement></tag>
+            <tag><name>ordered</name><placement>X</placement></tag>
+          </tags>
           <additionalOptions>--allow-script-in-comments</additionalOptions> <!-- occurs in some parts, no details where -->
           <legacyMode>true</legacyMode> <!-- some dependencies do not have module infos -->
         </configuration>

@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>net.ssehub.easy</groupId>
+  <artifactId>easy-producer-reactor</artifactId>
+  <version>1.3.12-SNAPSHOT</version>
+  <packaging>pom</packaging>
+  <name>EASy-Producer source build</name>
+
+  <modules>
+    <module>Tools/EasyDependencies</module>
+
+    <module>Plugins/Libs/libs.commons.io</module>
+    <module>Plugins/Libs/libs.commons.lang</module>
+    <module>Plugins/Libs/libs.commons.codec</module>
+    <module>Plugins/Libs/libs.slf4j.api</module>
+    <module>Plugins/Libs/Ant</module>
+    <module>Plugins/Libs/AspectJ</module>
+    <module>Plugins/Libs/Maven</module>
+    <module>Plugins/Libs/Velocity</module>
+    <module>Plugins/Libs/XVCL</module>
+    <module>Plugins/Libs/libs.Docker</module>
+    <module>Plugins/Libs/libs.Lxc</module>
+
+    <module>Plugins/VarModel/Utils</module>
+    <module>Plugins/VarModel/Model</module>
+    <module>Plugins/VarModel/Model.tests</module>
+    <module>Plugins/VarModel/de.uni_hildesheim.sse.dslCore</module>
+    <module>Plugins/VarModel/de.uni_hildesheim.sse.dslCore.ui</module>
+
+    <module>Plugins/IVML/de.uni_hildesheim.sse.ivml</module>
+    <module>Plugins/IVML/de.uni_hildesheim.sse.ivml.ide</module>
+    <module>Plugins/IVML/de.uni-hildesheim.sse.ivml.comments</module>
+    <module>Plugins/IVML/de.uni_hildesheim.sse.ivml.ui</module>
+    <module>Plugins/IVML/de.uni_hildesheim.sse.ivml.tests</module>
+
+    <module>Plugins/Reasoner/ReasonerCore/ReasonerCore</module>
+    <module>Plugins/Reasoner/ReasonerCore/ReasonerCore.test</module>
+    <module>Plugins/Reasoner/EASy-Original-Reasoner/de.uni_hildesheim.sse.reasoning.reasoner</module>
+    <module>Plugins/Reasoner/EASy-Original-Reasoner/de.uni_hildesheim.sse.reasoning.reasoner.test</module>
+
+    <module>Plugins/Instantiation/de.uni_hildesheim.sse.easy.instantiatorCore</module>
+    <module>Plugins/Instantiation/Model.persistency</module>
+    <module>Plugins/Instantiation/de.uni-hildesheim.sse.easy.instantiatorCore.rt</module>
+    <module>Plugins/Instantiation/Instantiator.Java</module>
+    <module>Plugins/Instantiation/Instantiator.Maven</module>
+    <module>Plugins/Instantiation/de.uni_hildeshem.sse.easy.instantiator.velocity</module>
+    <module>Plugins/Instantiation/de.uni_hildesheim.sse.vil.expressions</module>
+    <module>Plugins/Instantiation/de.uni_hildesheim.sse.vil.expressions.ide</module>
+    <module>Plugins/Instantiation/de.uni_hildesheim.sse.vil.expressions.ui</module>
+    <module>Plugins/Instantiation/de.uni_hildesheim.sse.vil.buildlang</module>
+    <module>Plugins/Instantiation/de.uni_hildesheim.sse.vil.buildlang.ide</module>
+    <module>Plugins/Instantiation/de.uni_hildesheim.sse.vil.rt</module>
+    <module>Plugins/Instantiation/de.uni_hildesheim.sse.vil.rt.ide</module>
+    <module>Plugins/Instantiation/de.uni_hildesheim.sse.vil.buildlang.ui</module>
+    <module>Plugins/Instantiation/de.uni_hildesheim.sse.vil.rt.ui</module>
+    <module>Plugins/Instantiation/de.uni_hildesheim.sse.vil.templatelang</module>
+    <module>Plugins/Instantiation/de.uni_hildesheim.sse.vil.templatelang.ide</module>
+    <module>Plugins/Instantiation/de.uni_hildesheim.sse.vil.templatelang.ui</module>
+    <module>Plugins/Instantiation/de.uni-hildesheim.sse.easy.instantiatorCore.tests</module>
+    <module>Plugins/Instantiation/Model.persistency.Test</module>
+    <module>Plugins/Instantiation/de.uni_hildesheim.sse.vil.templatelang.tests</module>
+    <module>Plugins/Instantiation/de.uni_hildesheim.sse.vil.buildlang.tests</module>
+    <module>Plugins/Instantiation/de.uni_hildesheim.sse.vil.rt.tests</module>
+    <module>Plugins/Instantiation/Instantiator.Java.Test</module>
+    <module>Plugins/Instantiation/de.uni-hildesheim.sse.easy.instantiator.velocity.tests</module>
+
+    <module>Plugins/Instantiators/de.uni_hildesheim.sse.easy.instantiator.xvcl</module>
+    <module>Plugins/Instantiators/Instantiator.Python</module>
+    <module>Plugins/Instantiators/Instantiator.Docker</module>
+    <module>Plugins/Instantiators/Instantiator.Lxc</module>
+    <module>Plugins/Instantiators/Instantiator.AspectJ</module>
+    <module>Plugins/Instantiators/Instantiator.Ant</module>
+    <module>Plugins/Instantiators/net.ssehub.easy.instantiation.yaml</module>
+    <module>Plugins/Instantiators/net.ssehub.easy.instantiation.json</module>
+    <module>Plugins/Instantiators/Instantiator.Python.Test</module>
+    <module>Plugins/Instantiators/Instantiator.Ant.Test</module>
+    <module>Plugins/Instantiators/Instantiator.AspectJ.Test</module>
+    <module>Plugins/Instantiators/net.ssehub.easy.instantiation.yaml.test</module>
+    <module>Plugins/Instantiators/net.ssehub.easy.instantiation.json.test</module>
+
+    <module>Plugins/Integration/de.uni_hildesheim.sse.integration.common</module>
+    <module>Plugins/Integration/de.uni_hildesheim.sse.integration.common.eclipse</module>
+    <module>Plugins/Integration/de.uni_hildesheim.sse.integration.common.impl</module>
+    <module>Plugins/Integration/de.uni_hildesheim.sse.integration.common.tests</module>
+    <module>Plugins/Integration/de.uni_hildesheim.sse.integration.common.eclipse.tests</module>
+
+    <module>Plugins/EASy-Producer/de.uni_hildesheim.sse.EASy-Producer.persistence</module>
+    <module>Plugins/EASy-Producer/EASy.Persistence.test</module>
+    <module>Plugins/EASy-Producer/de.uni-hildesheim.sse.PLugin</module>
+    <module>Plugins/EASy-Producer/de.uni-hildesheim.sse.easy.help</module>
+    <module>Plugins/EASy-Producer/EASy-Producer.UI</module>
+    <module>Plugins/EASy-Producer/EASy-Examples</module>
+    <module>Plugins/EASy-Producer/de.uni_hildesheim.sse.EASy-Producer.tests</module>
+    <module>Plugins/EASy-Producer/ScenariosTest</module>
+
+    <module>Tools/EASy-ANT/EASyLoader</module>
+
+    <module>EASy-Standalone/EASyCommandLine</module>
+    <module>EASy-Standalone/EASyCommandLineTest</module>
+  </modules>
+</project>
