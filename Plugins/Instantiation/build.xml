@@ -10,6 +10,11 @@
         <echo>#####################################</echo>
         <ant dir="de.uni_hildesheim.sse.easy.instantiatorCore" antfile="${build.script.name}" />
             
+        <echo>##################################</echo>
+        <echo>###  Assembling Maven-Lib   ###</echo>
+        <echo>##################################</echo>
+        <ant dir="Maven" antfile="${build.script.name}" />
+			
         <!-- Must be compiled before rt-Instantiator Core -->
         <echo>###########################################</echo>
         <echo>###  Compiling Instantiator Serializer  ###</echo>

@@ -36,11 +36,6 @@
         <ant dir="AspectJ" antfile="${build.script.name}" />
 
         <echo>##################################</echo>
-        <echo>###  Assembling Maven-Lib   ###</echo>
-        <echo>##################################</echo>
-        <ant dir="Maven" antfile="${build.script.name}" />
-
-        <echo>##################################</echo>
         <echo>###  Assembling Velocity-Lib   ###</echo>
         <echo>##################################</echo>
         <ant dir="Velocity" antfile="${build.script.name}" />

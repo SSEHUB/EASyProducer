@@ -18,7 +18,6 @@
     <module>Plugins/Libs/libs.slf4j.api</module>
     <module>Plugins/Libs/Ant</module>
     <module>Plugins/Libs/AspectJ</module>
-    <module>Plugins/Libs/Maven</module>
     <module>Plugins/Libs/Velocity</module>
     <module>Plugins/Libs/XVCL</module>
     <module>Plugins/Libs/libs.Docker</module>
@@ -42,6 +41,7 @@
     <module>Plugins/Reasoner/EASy-Original-Reasoner/de.uni_hildesheim.sse.reasoning.reasoner.test</module>
 
     <module>Plugins/Instantiation/de.uni_hildesheim.sse.easy.instantiatorCore</module>
+    <module>Plugins/Instantiation/Maven</module>
     <module>Plugins/Instantiation/Model.persistency</module>
     <module>Plugins/Instantiation/de.uni-hildesheim.sse.easy.instantiatorCore.rt</module>
     <module>Plugins/Instantiation/Instantiator.Java</module>
