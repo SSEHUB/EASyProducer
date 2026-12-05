@@ -10,6 +10,7 @@
 
 - Use JDK 21, Maven 3.9.7, and Ant 1.10.3 for source builds, as documented in `README.md`.
 - Run `mvn clean install` from each plug-in directory with a `pom.xml` to build and install artifacts locally. Follow the subproject order in each group's `build.xml`. Start with `Libs`, then `VarModel`, `IVML`, `Reasoner`, `Instantiation`, `Instantiators`, `Integration`, and `EASy-Producer`, all under `Plugins/`.
+- When changing the build sequence, keep it in sync with the root Maven reactor `pom.xml` and with the order of the corresponding artifacts in `deploying/deployCentral.sh`.
 - For Eclipse development, install Xtext 2.34, select an installed JDK, and use `launching/eclipse2024-06/EASy-Producer.launch` to start a runtime Eclipse instance.
 
 ## Coding Style

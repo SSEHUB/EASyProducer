@@ -77,6 +77,8 @@ If you want to build EASy-Producer from scratch, please follow the build sequenc
 - `Plugins/Integration`
 - `Plugins/EASy-Producer`
 
+When changing the build sequence, keep it in sync with the root Maven reactor [`pom.xml`](pom.xml) and with the order of the corresponding artifacts in [`deploying/deployCentral.sh`](deploying/deployCentral.sh).
+
 Prerequisites: JDK 21, Maven 3.9.7, ANT 1.10.3
 
 Although the individual parts contain ANT build scripts, they are primarily intended for CLI and if the global build properties are not adjusted, they will probably not work in your environment. In such cases it is much easier to go through the subfolders in the sequence tiven in the ANT build scripts and call the maven build specifications separately.
