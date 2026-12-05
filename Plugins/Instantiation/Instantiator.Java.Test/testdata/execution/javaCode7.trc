@@ -36,4 +36,5 @@
     -> addElse(JavaCodeAlternative) with (JavaCodeAlternative) = JavaCodeBlock
     -> addSystemOutPrintlnCall(JavaCodeBlock) with (JavaCodeBlock) = JavaCodeMethodCall
     -> addStringArgument(JavaCodeMethodCall, String) with (JavaCodeMethodCall, ELSE-IF) = JavaCodeMethodCall
+    -> return(JavaCodeMethod) with (JavaCodeMethod: test) = JavaCodeMethod: test
     -> vilTemplateProcessor(String, Configuration, Artifact) with (JavaCode7Tpl, <config>, JCATest7.java, {}) = {JCATest7.java}

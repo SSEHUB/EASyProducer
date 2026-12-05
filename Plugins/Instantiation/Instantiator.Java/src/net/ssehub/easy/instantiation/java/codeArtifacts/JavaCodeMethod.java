@@ -592,6 +592,16 @@ public class JavaCodeMethod extends JavaCodeAbstractVisibleElement implements Ja
     }
 
     /**
+     * Adds a return statement without Javadoc comment and without value.
+     * 
+     * @return the return statement
+     */
+    @OperationMeta(name = {"addReturn", "return"})
+    public JavaCodeMethod addReturn() {
+        return addReturn(null, null);
+    }
+    
+    /**
      * Adds a class return statement without Javadoc comment.
      * 
      * @param cls the (qualified) class name, optionally ending with ".class", ignored if <b>null</b> or empty
@@ -627,7 +637,9 @@ public class JavaCodeMethod extends JavaCodeAbstractVisibleElement implements Ja
      */
     @OperationMeta(name = {"addReturn", "return"})
     public JavaCodeMethod addReturn(JavaCodeExpression valueEx, String comment) {
-        valueEx.setParent(this);
+        if (valueEx != null) {
+            valueEx.setParent(this);
+        }
         block.addReturn(valueEx);
         if (null != comment) {
             ensureJavadocComment("");

@@ -32,6 +32,7 @@ template JavaCode7Tpl(Configuration config, JavaCodeArtifact target) {
         a = a.addElseIf("false");
         a.addSystemOutPrintlnCall().addStringArgument("ELSE-IF");
         a.addElse().addSystemOutPrintlnCall().addStringArgument("ELSE-IF");
+        m.return();
     }
     
 }

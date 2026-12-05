@@ -490,7 +490,17 @@ public class JavaCodeBlock extends JavaCodeStatement implements JavaCodeBlockInt
         IJavaCodeElement.add(elements, new JavaCodeReturn(this, valueEx));
         return this;
     }
-    
+
+    /**
+     * Adds a return statement without Javadoc comment and without return value.
+     * 
+     * @return the return statement
+     */
+    @OperationMeta(name = {"addReturn", "return"})
+    public JavaCodeBlock addReturn() {
+        return addReturn(null);
+    }
+
     /**
      * Adds a nested block.
      * 

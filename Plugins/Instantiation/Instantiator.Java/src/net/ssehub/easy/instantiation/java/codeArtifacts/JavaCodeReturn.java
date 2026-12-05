@@ -46,7 +46,9 @@ public class JavaCodeReturn extends JavaCodeStatement {
      */
     @OperationMeta(name = {"setValue", "val"})
     public void setValue(JavaCodeExpression expr) {
-        expr.setParent(this);
+        if (null != expr) {
+            expr.setParent(this);
+        }
         this.valueEx = expr;
     }
     
@@ -76,8 +78,11 @@ public class JavaCodeReturn extends JavaCodeStatement {
 
     @Override
     public void store(CodeWriter out) {
-        out.printwi("return ");
-        valueEx.store(out);
+        out.printwi("return");
+        if (null != valueEx) {
+            out.print(" ");
+            valueEx.store(out);
+        }
         out.println(";");
     }
 
