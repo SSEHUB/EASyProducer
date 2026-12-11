@@ -1,7 +1,14 @@
 package net.ssehub.easy.producer.ui.internal;
 
 import java.net.URL;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Predicate;
 
+import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.jface.resource.ImageDescriptor;
@@ -56,6 +63,30 @@ public class Activator extends AbstractUIPlugin {
         @Override
         public void reloadTemplates(IProject project) {
             reloadModels(project, true);
+        }
+
+        @Override
+        public Predicate<IFile> getModelFileFilter(IProject project) {
+            Configuration config = net.ssehub.easy.producer.eclipse.persistency.eclipse.PersistenceUtils
+                .getConfiguration(project);
+            Map<PathKind, List<Path>> roots = new EnumMap<>(PathKind.class);
+            for (PathKind kind : PathKind.values()) {
+                List<Path> paths = new ArrayList<>();
+                for (int p = 0; p < config.getPathCount(kind); p++) {
+                    paths.add(config.getPathFile(kind, p).toPath().toAbsolutePath().normalize());
+                }
+                roots.put(kind, paths);
+            }
+            return file -> {
+                PathKind kind = switch (file.getFileExtension()) {
+                case "ivml" -> PathKind.IVML;
+                case "vil", "rtvil" -> PathKind.VIL;
+                case "vtl" -> PathKind.VTL;
+                default -> null;
+                };
+                Path location = file.getLocation().toFile().toPath().normalize();
+                return kind != null && roots.get(kind).stream().anyMatch(location::startsWith);
+            };
         }
     };
 

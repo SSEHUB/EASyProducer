@@ -206,7 +206,7 @@ public class Configuration {
             InputSource inputSource = new InputSource(reader);
             xmlReader.setContentHandler(new ConfigurationContentHandler(this));
             xmlReader.parse(inputSource);
-            if (null == getPath(PathKind.VTL, 0)) {
+            if (getPathCount(PathKind.VTL) == 0 && getPathCount(PathKind.VIL) > 0) {
                 // set VTL path by default to VIL path
                 setPathDirect(PathKind.VTL, combinePath(PathKind.VIL));
             }

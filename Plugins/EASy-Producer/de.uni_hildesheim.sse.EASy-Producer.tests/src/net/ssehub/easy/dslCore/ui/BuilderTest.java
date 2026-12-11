@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.core.resources.ICommand;
 import org.eclipse.core.resources.IFile;
+import org.eclipse.core.resources.IFolder;
 import org.eclipse.core.resources.IMarker;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IProjectDescription;
@@ -19,6 +20,7 @@ import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.Platform;
+import org.eclipse.emf.common.util.URI;
 import org.eclipse.jface.text.Document;
 import org.eclipse.jface.text.Position;
 import org.eclipse.jface.text.source.Annotation;
@@ -37,6 +39,7 @@ import de.uni_hildesheim.sse.ModelUtility;
 import de.uni_hildesheim.sse.vil.templatelang.TemplateLangModelUtility;
 import net.ssehub.easy.dslCore.ui.Activator.ModelReloader;
 import net.ssehub.easy.dslCore.validation.ValidationUtils;
+import net.ssehub.easy.producer.eclipse.PLPWorkspaceListener;
 import net.ssehub.easy.producer.eclipse.persistency.eclipse.EASyNature;
 
 /** Tests validation markers through the registered Eclipse builder. */
@@ -156,7 +159,70 @@ public class BuilderTest {
     }
     
     // checkstyle: resume method length check
-    // checkstyle: stop exception type check
+
+    /**
+     * Builds a configured model before the project has been loaded into the model registry.
+     *
+     * @throws Exception if the test project cannot be built
+     */
+    @Test
+    public void testBuildUsesConfiguredPathsBeforeModelRegistration() throws Exception {
+        Platform.getBundle("net.ssehub.easy.producer.ui").start();
+        IWorkspace workspace = ResourcesPlugin.getWorkspace();
+        IWorkspaceDescription settings = workspace.getDescription();
+        boolean autoBuilding = settings.isAutoBuilding();
+        settings.setAutoBuilding(false);
+        workspace.setDescription(settings);
+        IProject project = workspace.getRoot().getProject("ConfiguredBuilderValidationTest");
+        PLPWorkspaceListener.disableFor(project);
+        try {
+            project.create(null);
+            project.open(null);
+            IProjectDescription description = project.getDescription();
+            description.setNatureIds(new String[] {EASyNature.NATURE_ID});
+            ICommand command = description.newCommand();
+            command.setBuilderName(Builder.BUILDER_ID);
+            description.setBuildSpec(new ICommand[] {command});
+            project.setDescription(description, null);
+
+            IFolder models = project.getFolder("src/main/easy");
+            project.getFolder("src").create(false, true, null);
+            project.getFolder("src/main").create(false, true, null);
+            models.create(false, true, null);
+            IFile ivml = models.getFile("Example." + ModelUtility.INSTANCE.getExtension());
+            IFile outsideModelPath = project.getFile("Outside.ivml");
+            write(project.getFile(".EASyProducer"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <configuration>
+                    <path kind="IVML" value="src/main/easy/" />
+                </configuration>
+                """);
+            write(ivml, INVALID_IVML);
+            write(outsideModelPath, "project Outside { Boolean a = \"false\"; }");
+            Assert.assertFalse(ValidationUtils.isInPath(URI.createFileURI(ivml.getLocation().toOSString())));
+
+            project.build(IncrementalProjectBuilder.FULL_BUILD, null);
+            IMarker[] markers = ivml.findMarkers(Builder.VALIDATION_MARKER, false, IResource.DEPTH_ZERO);
+            Assert.assertEquals(1, markers.length);
+            checkEditorAnnotation(ivml, markers[0]);
+            Assert.assertEquals(0, outsideModelPath.findMarkers(Builder.VALIDATION_MARKER, false,
+                IResource.DEPTH_ZERO).length);
+
+            write(ivml, "project Example { Boolean withPluginsDflt = false; }");
+            project.build(IncrementalProjectBuilder.INCREMENTAL_BUILD, null);
+            Assert.assertFalse(markers[0].exists());
+        } finally {
+            if (project.exists()) {
+                net.ssehub.easy.producer.eclipse.persistency.eclipse.PersistenceUtils.closeProject(project);
+                project.delete(true, true, null);
+            }
+            PLPWorkspaceListener.reenableFor(project);
+            settings.setAutoBuilding(autoBuilding);
+            workspace.setDescription(settings);
+        }
+    }
+
+    // checkstyle: resume exception type check
 
     /**
      * Checks that Xtext can show the diagnostic and preserves it when refreshing its validation markers.
