@@ -100,6 +100,68 @@
                 <version>3.1.1</version>
               </plugin>              
 
+        <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-antrun-plugin</artifactId>
+            <version>3.0.0</version>
+            <executions>
+                <execution>
+                    <id>reset-distribution</id>
+                    <phase>prepare-package</phase>
+                    <goals>
+                        <goal>run</goal>
+                    </goals>
+                    <configuration>
+                        <target>
+                            <!-- Run before copy-dependencies and build-classpath in the same phase. -->
+                            <delete dir="${project.build.directory}/dist"/>
+                        </target>
+                    </configuration>
+                </execution>
+                <execution>
+                    <id>package</id>
+                    <phase>package</phase>
+                    <goals>
+                        <goal>run</goal>
+                    </goals>
+                    <configuration>
+                        <target>
+                            <copy file="res/dist.bat" overwrite="true" tofile="${project.build.directory}/dist/easy.bat"/>
+                            <copy file="res/dist.sh" overwrite="true" tofile="${project.build.directory}/dist/easy.sh"/>
+                            <copy file="res/Readme.txt" overwrite="true" tofile="${project.build.directory}/dist/Readme.txt"/>
+                            <copy file="res/path-init.sh" overwrite="true" tofile="${project.build.directory}/dist/path.init-sh"/>
+                            <chmod perm="755">
+                              <file file="${project.build.directory}/dist/easy.sh"/>
+                            </chmod>
+                            <copy file="${project.build.directory}/${project.build.finalName}.jar" overwrite="true" tofile="${project.build.directory}/dist/libs/easyCmd.jar"/>
+                            <echo append="true" file="${project.build.directory}/dist/classpath.ux">:libs/easyCmd.jar</echo>
+                            <echo append="true" file="${project.build.directory}/dist/classpath.win">;libs\easyCmd.jar</echo>
+                            <!-- Recreate the archives even when their timestamps are newer than the inputs. -->
+                            <delete file="${project.build.directory}/easy-cmd.zip"/>
+                            <delete file="${project.build.directory}/easy-cmd.tgz"/>
+                            <zip destfile="${project.build.directory}/easy-cmd.zip">
+                                <zipfileset dir="${project.build.directory}/dist">
+                                  <include name="libs/*.*"/>
+                                  <include name="classpath.win"/>
+                                  <include name="easy.bat"/>
+                                  <include name="Readme.txt"/>
+                                </zipfileset>
+                            </zip>
+                            <tar compression="gzip" destfile="${project.build.directory}/easy-cmd.tgz">
+                                <tarfileset dir="${project.build.directory}/dist">
+                                  <include name="libs/*.*"/>
+                                  <include name="classpath.ux"/>
+                                  <include name="easy.sh"/>
+                                  <include name="path-init.sh"/>
+                                  <include name="Readme.txt"/>
+                                </tarfileset>
+                            </tar>
+                        </target>
+                    </configuration>
+                </execution>
+            </executions>
+        </plugin>
+
             <plugin>                 
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-dependency-plugin</artifactId>
@@ -156,52 +218,6 @@
                     </execution>
                 </executions>
             </plugin>
-
-        <plugin>
-            <groupId>org.apache.maven.plugins</groupId>
-            <artifactId>maven-antrun-plugin</artifactId>
-            <version>3.0.0</version>
-            <executions>
-                <execution>
-                    <id>package</id>
-                    <phase>package</phase>
-                    <goals>
-                        <goal>run</goal>
-                    </goals>
-                    <configuration>
-                        <target>
-                            <copy file="res/dist.bat" overwrite="true" tofile="target/dist/easy.bat"/>
-                            <copy file="res/dist.sh" overwrite="true" tofile="target/dist/easy.sh"/>
-                            <copy file="res/Readme.txt" overwrite="true" tofile="target/dist/Readme.txt"/>
-                            <copy file="res/path-init.sh" overwrite="true" tofile="target/dist/path.init-sh"/>
-                            <chmod perm="755">
-                              <file file="target/dist/easy.sh"/>
-                            </chmod>
-                            <copy failonerror="false" file="target/${project.artifactId}-${project.version}.jar" overwrite="true" tofile="target/dist/libs/easyCmd.jar"/>
-                            <echo append="true" file="target/dist/classpath.ux">:libs/easyCmd.jar</echo>
-                            <echo append="true" file="target/dist/classpath.win">;libs\easyCmd.jar</echo>
-                            <zip destfile="target/easy-cmd.zip" update="false">
-                                <zipfileset dir="target/dist">
-                                  <include name="libs/*.*"/>
-                                  <include name="classpath.win"/>
-                                  <include name="easy.bat"/>
-                                  <include name="Readme.txt"/>
-                                </zipfileset>
-                            </zip>
-                            <tar compression="gzip" destfile="target/easy-cmd.tgz">
-                                <tarfileset dir="target/dist">
-                                  <include name="libs/*.*"/>
-                                  <include name="classpath.ux"/>
-                                  <include name="easy.sh"/>
-                                  <include name="path-init.sh"/>
-                                  <include name="Readme.txt"/>
-                                </tarfileset>
-                            </tar>
-                        </target>
-                    </configuration>
-                </execution>
-            </executions>
-        </plugin>
                          
         </plugins>
         
