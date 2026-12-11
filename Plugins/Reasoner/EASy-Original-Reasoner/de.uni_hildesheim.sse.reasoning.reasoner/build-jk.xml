@@ -8,7 +8,6 @@
 	<target name="all">
         <maven pomFile="pom.xml" goal="deploy"/>
 		
-        <delete failonerror="false" dir="bin"/>
         <delete failonerror="false" dir=".m2"/>     
     </target>
 </project>
