@@ -25,6 +25,18 @@
       <plugins>
         <plugin>
             <groupId>org.eclipse.tycho</groupId>
+            <artifactId>tycho-surefire-plugin</artifactId>
+            <executions>
+                <execution>
+                    <id>default-test</id>
+                    <configuration>
+                        <argLine>${tycho.testArgLine} --add-opens=java.xml/com.sun.org.apache.xerces.internal.dom=ALL-UNNAMED</argLine>
+                    </configuration>
+                </execution>
+            </executions>
+        </plugin>
+        <plugin>
+            <groupId>org.eclipse.tycho</groupId>
                 <artifactId>target-platform-configuration</artifactId>
                 <configuration>
 	                <environments> <!-- those needed for testing -->
@@ -71,6 +83,11 @@
   </build>
   
   <dependencies>
+    <dependency>
+       <groupId>net.ssehub.easy</groupId>
+       <artifactId>net.ssehub.easy.producer.ui</artifactId>
+       <version>${project.version}</version>
+    </dependency>
     <dependency>
        <groupId>net.ssehub.easy</groupId>
        <artifactId>net.ssehub.easy.producer.eclipse</artifactId>

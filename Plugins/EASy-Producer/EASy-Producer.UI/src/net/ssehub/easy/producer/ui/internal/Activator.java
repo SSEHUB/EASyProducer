@@ -2,6 +2,7 @@ package net.ssehub.easy.producer.ui.internal;
 
 import java.net.URL;
 
+import org.eclipse.core.resources.IProject;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.swt.graphics.Image;
@@ -16,8 +17,10 @@ import net.ssehub.easy.basics.progress.ProgressObserver;
 import net.ssehub.easy.dslCore.TopLevelModelAccessor;
 import net.ssehub.easy.dslCore.ui.ConfigurationEditorFactory;
 import net.ssehub.easy.dslCore.ui.Activator.ModelReloader;
+import net.ssehub.easy.instantiation.core.model.templateModel.TemplateModel;
 import net.ssehub.easy.producer.core.mgmt.VilArgumentProvider;
 import net.ssehub.easy.producer.core.persistence.Configuration;
+import net.ssehub.easy.producer.core.persistence.Configuration.PathKind;
 import net.ssehub.easy.producer.core.persistence.PersistenceUtils;
 import net.ssehub.easy.producer.ui.productline_editor.ConfigurationTableEditorFactory;
 import net.ssehub.easy.producer.ui.productline_editor.commands.ReloadModelHandler;
@@ -44,25 +47,44 @@ public class Activator extends AbstractUIPlugin {
      * The shared instance.
      */
     private static Activator plugin;
-    private static ModelReloader modelReloader = project -> {
-        try {
-            Configuration cfg 
-                = net.ssehub.easy.producer.eclipse.persistency.eclipse.PersistenceUtils.getConfiguration(project);
-            PersistenceUtils.processLocation(cfg, false, false, ProgressObserver.NO_OBSERVER);
-            PersistenceUtils.processLocation(cfg, true, false, ProgressObserver.NO_OBSERVER);
-        } catch (ModelManagementException e) {
-            EASyLoggerFactory.INSTANCE.getLogger(ReloadModelHandler.class, Activator.PLUGIN_ID).warn(
-                "While reloading models: " + e.getMessage());
+    private static final ModelReloader MODEL_RELOADER = new ModelReloader() {
+        @Override
+        public void reload(IProject project) {
+            reloadModels(project, false);
+        }
+
+        @Override
+        public void reloadTemplates(IProject project) {
+            reloadModels(project, true);
         }
     };
-    
+
     private static boolean started;
     private static boolean stopped;
-    
+
     /**
      * The constructor.
      */
     public Activator() {
+    }    
+    
+    private static void reloadModels(IProject project, boolean templatesOnly) {
+        try {
+            Configuration cfg 
+                = net.ssehub.easy.producer.eclipse.persistency.eclipse.PersistenceUtils.getConfiguration(project);
+            if (templatesOnly) {
+                PersistenceUtils.processLocations(cfg, PathKind.VTL, TemplateModel.INSTANCE.locations(), false, false,
+                    ProgressObserver.NO_OBSERVER);
+                PersistenceUtils.processLocations(cfg, PathKind.VTL, TemplateModel.INSTANCE.locations(), true, false,
+                    ProgressObserver.NO_OBSERVER);
+            } else {
+                PersistenceUtils.processLocation(cfg, false, false, ProgressObserver.NO_OBSERVER);
+                PersistenceUtils.processLocation(cfg, true, false, ProgressObserver.NO_OBSERVER);
+            }
+        } catch (ModelManagementException e) {
+            EASyLoggerFactory.INSTANCE.getLogger(ReloadModelHandler.class, Activator.PLUGIN_ID).warn(
+                "While reloading models: " + e.getMessage());
+        }
     }
 
     /**
@@ -71,7 +93,7 @@ public class Activator extends AbstractUIPlugin {
      * @return the model reloader
      */
     public static ModelReloader getModelReloader() {
-        return modelReloader;
+        return MODEL_RELOADER;
     }
 
     /**
@@ -102,7 +124,7 @@ public class Activator extends AbstractUIPlugin {
             TopLevelModelAccessor.register(IvmlModelAccessor.EXTENSION, IvmlModelAccessor.INSTANCE);
             TopLevelModelAccessor.register(VilModelAccessor.EXTENSION, VilModelAccessor.INSTANCE);
             ConfigurationEditorFactory.setCreator(new ConfigurationTableEditorFactory());
-            net.ssehub.easy.dslCore.ui.Activator.setModelReloader(modelReloader);
+            net.ssehub.easy.dslCore.ui.Activator.setModelReloader(MODEL_RELOADER);
         }
     }
 
