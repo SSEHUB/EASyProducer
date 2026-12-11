@@ -75,7 +75,19 @@ public class MessageUtils {
      * @throws CoreException in case of marker processing problems
      */
     public static void processMessages(IResource res, MessageReceiver messages) throws CoreException {
-        res.deleteMarkers(IMarker.PROBLEM, true, IResource.DEPTH_ZERO);
+        processMessages(res, messages, IMarker.PROBLEM);
+    }
+
+    /**
+     * Replaces the markers of the given type with the current translation messages.
+     *
+     * @param res the resource
+     * @param messages the translation messages
+     * @param markerType the type of marker to create
+     * @throws CoreException if existing markers cannot be deleted
+     */
+    static void processMessages(IResource res, MessageReceiver messages, String markerType) throws CoreException {
+        res.deleteMarkers(markerType, true, IResource.DEPTH_ZERO);
         DiagnosticConverterImpl conv = new DiagnosticConverterImpl();
         final MarkerCreator markerCreator = new MarkerCreator();
         for (int m = 0; m < messages.getMessageCount(); m++) {
@@ -86,7 +98,7 @@ public class MessageUtils {
                 @Override
                 public void accept(Issue issue) {
                     try {
-                        markerCreator.createMarker(issue, res, IMarker.PROBLEM);
+                        markerCreator.createMarker(issue, res, markerType);
                     } catch (CoreException e) {
                         EASyLoggerFactory.INSTANCE.getLogger(getClass(), BundleId.ID).exception(e);
                     }

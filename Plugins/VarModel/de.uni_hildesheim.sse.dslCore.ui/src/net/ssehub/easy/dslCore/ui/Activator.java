@@ -29,6 +29,15 @@ public class Activator extends AbstractUIPlugin {
          * @param project the project to reload
          */
         public void reload(IProject project);
+
+        /**
+         * Reloads template models after a template is added or removed.
+         *
+         * @param project the project to reload
+         */
+        public default void reloadTemplates(IProject project) {
+            reload(project);
+        }
         
     }
     

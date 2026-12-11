@@ -15,7 +15,7 @@
 
 ## Coding Style
 
-Use four spaces for Java indentation and place opening braces on the same line. Use `UpperCamelCase` for classes, `lowerCamelCase` for methods and fields, and `UPPER_SNAKE_CASE` for constants. Configure Eclipse Checkstyle 8.35 with `Plugins/EASy-Producer/de.uni-hildesheim.sse.PLugin/EASy-Producer Checkstyle.xml` under the name `SSE Checkstyle Configuration`.
+Use four spaces for Java indentation and place opening braces on the same line. Depending on the existing formatting, use a 120-character line limit for the newer code files and an 80-character line limit for the older files. Avoid mixing line length limits in the same code file. Use `UpperCamelCase` for classes, `lowerCamelCase` for methods and fields, and `UPPER_SNAKE_CASE` for constants. Configure Eclipse Checkstyle 8.35 with `Plugins/EASy-Producer/de.uni-hildesheim.sse.PLugin/EASy-Producer Checkstyle.xml` under the name `SSE Checkstyle Configuration`. Fix Checkstyle errors before committing. Create a `package-info.java` for Javadoc in new packages.
 
 ## Testing
 
