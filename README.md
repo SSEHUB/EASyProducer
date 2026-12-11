@@ -32,7 +32,7 @@ Using EASy-Producer
 
 **Eclipse Plugin with IDE integration**
 
-Besides the core components such as the languages mentioned above, EASy-Producer consists of an user interface integrated with the Eclipse IDE. Since Spring 2021, EASy-Producer is compatible with Eclipse 2024-03 (4.31.0)/JDK 17. EASy-Producer can be installed from the [nightly update site](http://projects.sse.uni-hildesheim.de/eclipse/update-sites/easy_nightly/ "EASy-Producer nightly update site") hosted at the University of Hildesheim, Germany. 
+Besides the core components such as the languages mentioned above, EASy-Producer consists of an user interface integrated with the Eclipse IDE. Since Spring 2021, EASy-Producer is compatible with Eclipse 2024-03 (4.31.0)/JDK 17. EASy-Producer can be installed from the [nightly update site](https://projects.sse.uni-hildesheim.de/eclipse/update-sites/easy/nightly/ "EASy-Producer nightly update site") hosted at the University of Hildesheim, Germany.
 
 We also provide a snapshot installation of the most recent developments in terms of [nightly pre-packaged Eclipse installations](http://projects.sse.uni-hildesheim.de/eclipse/easy-nightly "EASy-Producer nightly pre-packaged installations") also hosted at the University of Hildesheim, German
 
