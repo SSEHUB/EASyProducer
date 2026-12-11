@@ -63,6 +63,7 @@ public class Builder extends IncrementalProjectBuilder {
 
     public static final EASyLogger LOG = EASyLoggerFactory.INSTANCE.getLogger(Builder.class, BundleId.ID);
     public static final String BUILDER_ID = "de.uni_hildesheim.sse.EASy-Producer.Builder";
+    public static final String VALIDATION_MARKER = Activator.PLUGIN_ID + ".validation";
 
     private static final int CHANGED_FILES = -1;
     private static final int VTL_ORDER = 1;
@@ -111,6 +112,7 @@ public class Builder extends IncrementalProjectBuilder {
         SubMonitor progress = SubMonitor.convert(monitor);
         for (IFile file : collectProjectFiles(Integer.MAX_VALUE, getUtilities(), progress)) {
             progress.checkCanceled();
+            file.deleteMarkers(VALIDATION_MARKER, false, IResource.DEPTH_ZERO);
             file.deleteMarkers(MarkerTypes.ANY_VALIDATION, true, IResource.DEPTH_ZERO);
             file.deleteMarkers(TaskMarkerTypeProvider.XTEXT_TASK_TYPE, true, IResource.DEPTH_ZERO);
         }
@@ -232,7 +234,9 @@ public class Builder extends IncrementalProjectBuilder {
             if (ValidationUtils.getValidationMode() == ValidationMode.EASY_BUILDER) {
                 TranslationResult<?> result = utility.parse(uri);
                 progress.checkCanceled();
-                MessageUtils.processMessages(file, result.getReceiver(), MarkerTypes.NORMAL_VALIDATION);
+                // Remove generic markers from earlier EASy builds. Xtext replaces its own validation types.
+                file.deleteMarkers(MarkerTypes.NORMAL_VALIDATION, false, IResource.DEPTH_ZERO);
+                MessageUtils.processMessages(file, result.getReceiver(), VALIDATION_MARKER);
                 resource = utility.getResourceSet(true).getResource(uri, false);
             } else {
                 resource = utility.getResourceSet(true).getResource(uri, true);
