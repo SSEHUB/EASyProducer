@@ -21,6 +21,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
@@ -110,7 +111,8 @@ public class Builder extends IncrementalProjectBuilder {
     @Override
     protected void clean(IProgressMonitor monitor) throws CoreException {
         SubMonitor progress = SubMonitor.convert(monitor);
-        for (IFile file : collectProjectFiles(Integer.MAX_VALUE, getUtilities(), progress)) {
+        Predicate<IFile> modelFiles = getModelFileFilter(getUtilities(), Activator.getModelReloader());
+        for (IFile file : collectProjectFiles(Integer.MAX_VALUE, modelFiles, progress)) {
             progress.checkCanceled();
             file.deleteMarkers(VALIDATION_MARKER, false, IResource.DEPTH_ZERO);
             file.deleteMarkers(MarkerTypes.ANY_VALIDATION, true, IResource.DEPTH_ZERO);
@@ -127,13 +129,15 @@ public class Builder extends IncrementalProjectBuilder {
     private void updateMarkers(IResourceDelta delta, IProgressMonitor monitor) throws CoreException {
         SubMonitor progress = SubMonitor.convert(monitor, "Updating EASy markers", 3);
         Map<String, ModelUtility<?, ?>> utilities = getUtilities();
+        ModelReloader reloader = Activator.getModelReloader();
+        Predicate<IFile> modelFiles = getModelFileFilter(utilities, reloader);
 
         List<IFile> changedFiles = new ArrayList<>();
         boolean fullBuild = delta == null || (delta.getFlags() & IResourceDelta.OPEN) != 0;
         int languageScope = CHANGED_FILES;
         boolean reload = false;
         if (!fullBuild) {
-            List<IResourceDelta> modelChanges = collectModelChanges(delta, utilities, progress.split(1));
+            List<IResourceDelta> modelChanges = collectModelChanges(delta, modelFiles, progress.split(1));
             for (IResourceDelta change : modelChanges) {
                 IFile file = (IFile) change.getResource();
                 int scope = buildScope(file.getFileExtension(), change.getKind() != IResourceDelta.CHANGED);
@@ -145,7 +149,6 @@ public class Builder extends IncrementalProjectBuilder {
             }
         }
 
-        ModelReloader reloader = Activator.getModelReloader();
         if (reload && reloader != null) {
             progress.subTask("Reloading EASy models");
             progress.checkCanceled();
@@ -158,7 +161,7 @@ public class Builder extends IncrementalProjectBuilder {
         progress.worked(1);
 
         List<IFile> files = fullBuild || languageScope != CHANGED_FILES
-            ? collectProjectFiles(fullBuild ? Integer.MAX_VALUE : languageScope, utilities, progress) : changedFiles;
+            ? collectProjectFiles(fullBuild ? Integer.MAX_VALUE : languageScope, modelFiles, progress) : changedFiles;
         files.sort(Comparator.comparingInt(file -> languageOrder(file.getFileExtension())));
         SubMonitor validation = progress.split(1).setWorkRemaining(files.size());
         for (IFile file : files) {
@@ -167,7 +170,7 @@ public class Builder extends IncrementalProjectBuilder {
         }
     }
 
-    private List<IResourceDelta> collectModelChanges(IResourceDelta delta, Map<String, ModelUtility<?, ?>> utilities,
+    private List<IResourceDelta> collectModelChanges(IResourceDelta delta, Predicate<IFile> modelFiles,
         SubMonitor progress) throws CoreException {
         List<IResourceDelta> changes = new ArrayList<>();
         delta.accept(change -> {
@@ -175,7 +178,7 @@ public class Builder extends IncrementalProjectBuilder {
             if (change.getResource() instanceof IFile) {
                 IFile file = (IFile) change.getResource();
                 if ((change.getKind() != IResourceDelta.CHANGED || (change.getFlags() & CONTENT_CHANGES) != 0)
-                    && isModelFile(file, utilities)) {
+                    && modelFiles.test(file)) {
                     changes.add(change);
                 }
                 return false;
@@ -185,14 +188,14 @@ public class Builder extends IncrementalProjectBuilder {
         return changes;
     }
 
-    private List<IFile> collectProjectFiles(int scope, Map<String, ModelUtility<?, ?>> utilities, SubMonitor progress)
+    private List<IFile> collectProjectFiles(int scope, Predicate<IFile> modelFiles, SubMonitor progress)
         throws CoreException {
         List<IFile> files = new ArrayList<>();
         getProject().accept(resource -> {
             progress.checkCanceled();
             if (resource instanceof IFile) {
                 IFile file = (IFile) resource;
-                if (isModelFile(file, utilities) && languageOrder(file.getFileExtension()) <= scope) {
+                if (languageOrder(file.getFileExtension()) <= scope && modelFiles.test(file)) {
                     files.add(file);
                 }
                 return false;
@@ -202,13 +205,12 @@ public class Builder extends IncrementalProjectBuilder {
         return files;
     }
 
-    private boolean isModelFile(IFile file, Map<String, ModelUtility<?, ?>> utilities) {
-        if (!utilities.containsKey(file.getFileExtension()) || file.getLocation() == null) {
-            return false;
-        }
-        URI relativeUri = URI.createFileURI(file.getProjectRelativePath().toPortableString());
-        URI location = URI.createFileURI(file.getLocation().toOSString());
-        return !excludeBinTarget(relativeUri) && isInPath(location);
+    private Predicate<IFile> getModelFileFilter(Map<String, ModelUtility<?, ?>> utilities, ModelReloader reloader) {
+        Predicate<IFile> configuredPaths = reloader == null ? null : reloader.getModelFileFilter(getProject());
+        return file -> utilities.containsKey(file.getFileExtension()) && file.getLocation() != null
+            && !excludeBinTarget(URI.createFileURI(file.getProjectRelativePath().toPortableString()))
+            && (configuredPaths == null ? isInPath(URI.createFileURI(file.getLocation().toOSString()))
+                : configuredPaths.test(file));
     }
 
     private static int buildScope(String extension, boolean structuralChange) {

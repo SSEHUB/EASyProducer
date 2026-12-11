@@ -1,5 +1,8 @@
 package net.ssehub.easy.dslCore.ui;
 
+import java.util.function.Predicate;
+
+import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.ui.plugin.AbstractUIPlugin;
 import org.osgi.framework.BundleContext;
@@ -37,6 +40,16 @@ public class Activator extends AbstractUIPlugin {
          */
         public default void reloadTemplates(IProject project) {
             reload(project);
+        }
+
+        /**
+         * Reads the model paths to use for a build of the project.
+         *
+         * @param project the project to build
+         * @return the configured model file filter, or {@code null} to use the registered paths
+         */
+        public default Predicate<IFile> getModelFileFilter(IProject project) {
+            return null;
         }
         
     }
