@@ -3,6 +3,7 @@ package net.ssehub.easy.dslCore.ui;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.core.resources.ICommand;
@@ -16,8 +17,18 @@ import org.eclipse.core.resources.IWorkspaceDescription;
 import org.eclipse.core.resources.IncrementalProjectBuilder;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.Platform;
+import org.eclipse.jface.text.Document;
+import org.eclipse.jface.text.Position;
+import org.eclipse.jface.text.source.Annotation;
 import org.eclipse.xtext.ui.MarkerTypes;
+import org.eclipse.xtext.ui.editor.quickfix.IssueResolutionProvider;
+import org.eclipse.xtext.ui.editor.quickfix.XtextResourceMarkerAnnotationModel;
+import org.eclipse.xtext.ui.editor.validation.MarkerCreator;
+import org.eclipse.xtext.ui.editor.validation.MarkerIssueProcessor;
+import org.eclipse.xtext.ui.util.IssueUtil;
+import org.eclipse.xtext.ui.validation.MarkerTypeProvider;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -30,6 +41,8 @@ import net.ssehub.easy.producer.eclipse.persistency.eclipse.EASyNature;
 
 /** Tests validation markers through the registered Eclipse builder. */
 public class BuilderTest {
+
+    private static final String INVALID_IVML = "project Example {\n    Boolean withPluginsDflt = \"false\";\n}";
     
     // checkstyle: stop exception type check
     // checkstyle: stop method length check
@@ -80,21 +93,24 @@ public class BuilderTest {
             IFile otherIvml = project.getFile("Other.ivml");
             IFile vil = project.getFile("Example." + BuildLangModelUtility.INSTANCE.getExtension());
             IFile vtl = project.getFile("Example." + TemplateLangModelUtility.INSTANCE.getExtension());
-            write(ivml, "project Example {\n    Integer value = \"invalid\";\n}");
+            write(ivml, INVALID_IVML);
             write(otherIvml, "project Other {}");
             write(vil, "vilScript Example () { main() = : {} }");
             write(vtl, "template Example() { def main() { 'initial' } }");
+            IMarker legacyMarker = ivml.createMarker(MarkerTypes.NORMAL_VALIDATION);
             project.build(IncrementalProjectBuilder.FULL_BUILD, null);
 
-            IMarker[] markers = ivml.findMarkers(MarkerTypes.NORMAL_VALIDATION, false, IResource.DEPTH_ZERO);
+            Assert.assertFalse(legacyMarker.exists());
+            IMarker[] markers = ivml.findMarkers(Builder.VALIDATION_MARKER, false, IResource.DEPTH_ZERO);
             Assert.assertEquals(1, markers.length);
             Assert.assertTrue(markers[0].isSubtypeOf(IMarker.PROBLEM));
             Assert.assertEquals(IMarker.SEVERITY_ERROR, markers[0].getAttribute(IMarker.SEVERITY, -1));
             Assert.assertEquals(2, markers[0].getAttribute(IMarker.LINE_NUMBER, -1));
+            checkEditorAnnotation(ivml, markers[0]);
             IMarker unrelated = ivml.createMarker(IMarker.PROBLEM);
-            IMarker otherIvmlMarker = otherIvml.createMarker(MarkerTypes.NORMAL_VALIDATION);
-            IMarker vilMarker = vil.createMarker(MarkerTypes.NORMAL_VALIDATION);
-            IMarker vtlMarker = vtl.createMarker(MarkerTypes.NORMAL_VALIDATION);
+            IMarker otherIvmlMarker = otherIvml.createMarker(Builder.VALIDATION_MARKER);
+            IMarker vilMarker = vil.createMarker(Builder.VALIDATION_MARKER);
+            IMarker vtlMarker = vtl.createMarker(Builder.VALIDATION_MARKER);
 
             write(vtl, "template Example() { def main() { 'updated' } }");
             project.build(IncrementalProjectBuilder.INCREMENTAL_BUILD, null);
@@ -119,11 +135,11 @@ public class BuilderTest {
             Assert.assertEquals(2, templateReloads.get());
             Assert.assertTrue(markers[0].exists());
 
-            vtlMarker = vtl.createMarker(MarkerTypes.NORMAL_VALIDATION);
-            write(ivml, "project Example {\n    Integer value = 1;\n}");
+            vtlMarker = vtl.createMarker(Builder.VALIDATION_MARKER);
+            write(ivml, "project Example {\n    Boolean withPluginsDflt = false;\n}");
             project.build(IncrementalProjectBuilder.INCREMENTAL_BUILD, null);
             Assert.assertEquals(1, reloads.get());
-            Assert.assertEquals(0, ivml.findMarkers(MarkerTypes.NORMAL_VALIDATION, false, IResource.DEPTH_ZERO).length);
+            Assert.assertEquals(0, ivml.findMarkers(Builder.VALIDATION_MARKER, false, IResource.DEPTH_ZERO).length);
             Assert.assertFalse(otherIvmlMarker.exists());
             Assert.assertFalse(vilMarker.exists());
             Assert.assertFalse(vtlMarker.exists());
@@ -141,6 +157,31 @@ public class BuilderTest {
     
     // checkstyle: resume method length check
     // checkstyle: stop exception type check
+
+    /**
+     * Checks that Xtext can show the diagnostic and preserves it when refreshing its validation markers.
+     */
+    private static void checkEditorAnnotation(IFile file, IMarker marker) throws CoreException {
+        Document document = new Document(INVALID_IVML);
+        XtextResourceMarkerAnnotationModel model = new XtextResourceMarkerAnnotationModel(file,
+            new IssueResolutionProvider.NullImpl(), new IssueUtil());
+        model.connect(document);
+        try {
+            Annotation annotation = model.getAnnotationIterator().next();
+            Assert.assertEquals(marker.getAttribute(IMarker.MESSAGE), annotation.getText());
+            Assert.assertEquals("org.eclipse.xtext.ui.editor.error", annotation.getType());
+            Position position = model.getPosition(annotation);
+            Assert.assertEquals(marker.getAttribute(IMarker.CHAR_START, -1), position.getOffset());
+            Assert.assertTrue(position.getLength() > 0);
+
+            MarkerIssueProcessor processor = new MarkerIssueProcessor(file, model, new MarkerCreator(),
+                new MarkerTypeProvider());
+            processor.processIssues(List.of(), new NullProgressMonitor());
+            Assert.assertTrue("The editor's validation erased the builder's diagnostic", marker.exists());
+        } finally {
+            model.disconnect(document);
+        }
+    }
 
     private static void write(IFile file, String text) throws CoreException {
         ByteArrayInputStream input = new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8));
