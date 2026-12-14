@@ -7,11 +7,15 @@ import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.resource.Resource.Diagnostic;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.xtext.diagnostics.Severity;
 import org.eclipse.xtext.nodemodel.INode;
 import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 import org.eclipse.xtext.util.ITextRegionWithLineInformation;
 import org.eclipse.xtext.util.LineAndColumn;
+import org.eclipse.xtext.validation.DiagnosticConverterImpl;
+import org.eclipse.xtext.validation.Issue;
 import org.eclipse.xtext.validation.ValidationMessageAcceptor;
 
 import net.ssehub.easy.basics.messages.Status;
@@ -48,6 +52,8 @@ public class Message extends net.ssehub.easy.basics.messages.Message {
      */
     private int code;
 
+    private Issue parserIssue;
+
     /**
      * Creates a message object.
      * 
@@ -68,6 +74,32 @@ public class Message extends net.ssehub.easy.basics.messages.Message {
         this.cause = cause;
         this.code = code;
         this.causingFeature = causingFeature;
+    }
+
+    /**
+     * Captures a parser diagnostic before its resource can be unloaded.
+     *
+     * @param diagnostic the parser diagnostic
+     * @param source the parsed resource URI, if available
+     */
+    Message(Diagnostic diagnostic, URI source) {
+        this(diagnostic.getMessage() + " in line " + diagnostic.getLine(), Status.ERROR, null, null,
+            ErrorCodes.FROM_PARSER);
+        new DiagnosticConverterImpl().convertResourceDiagnostic(diagnostic, Severity.ERROR, issue -> {
+            if (issue.getUriToProblem() == null && source != null) {
+                ((Issue.IssueImpl) issue).setUriToProblem(source);
+            }
+            parserIssue = issue;
+        });
+    }
+
+    /**
+     * Returns the parser issue with its original source position, if this is a parser message.
+     *
+     * @return the parser issue, or {@code null} for translation messages
+     */
+    public Issue getParserIssue() {
+        return parserIssue;
     }
 
     /**

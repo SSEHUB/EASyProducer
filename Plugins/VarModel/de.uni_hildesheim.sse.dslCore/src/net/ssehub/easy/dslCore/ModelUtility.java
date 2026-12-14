@@ -1251,7 +1251,7 @@ public abstract class ModelUtility <E extends EObject, R extends IModel> impleme
             for (Diagnostic diagnostic : resource.getErrors()) {
                 hasErrors = true;
                 if (receiver != null) {
-                    receiver.error(diagnostic);
+                    receiver.error(diagnostic, resource.getURI());
                 }
             }
 

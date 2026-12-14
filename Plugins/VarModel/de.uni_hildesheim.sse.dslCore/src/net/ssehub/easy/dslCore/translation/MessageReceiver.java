@@ -1,5 +1,6 @@
 package net.ssehub.easy.dslCore.translation;
 
+import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.resource.Resource.Diagnostic;
 
 /**
@@ -59,6 +60,16 @@ public abstract class MessageReceiver implements IMessageReceiver {
      *            the diagnostic to be added
      */
     public abstract void error(Diagnostic diagnostic);
+
+    /**
+     * Adds a parser diagnostic with the URI of the parsed resource.
+     *
+     * @param diagnostic the diagnostic to be added
+     * @param source the parsed resource URI
+     */
+    public void error(Diagnostic diagnostic, URI source) {
+        error(diagnostic);
+    }
 
     /**
      * Adds a message.

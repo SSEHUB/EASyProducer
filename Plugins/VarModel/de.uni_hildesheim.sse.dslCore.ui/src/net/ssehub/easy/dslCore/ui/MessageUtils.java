@@ -18,6 +18,9 @@ package net.ssehub.easy.dslCore.ui;
 import org.eclipse.core.resources.IMarker;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.CoreException;
+import org.eclipse.emf.common.CommonPlugin;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.xtext.diagnostics.Severity;
 import org.eclipse.xtext.ui.editor.validation.MarkerCreator;
 import org.eclipse.xtext.util.IAcceptor;
 import org.eclipse.xtext.validation.DiagnosticConverterImpl;
@@ -75,7 +78,7 @@ public class MessageUtils {
      * @throws CoreException in case of marker processing problems
      */
     public static void processMessages(IResource res, MessageReceiver messages) throws CoreException {
-        processMessages(res, messages, IMarker.PROBLEM);
+        processMessages(res, messages, IMarker.PROBLEM, null);
     }
 
     /**
@@ -84,27 +87,39 @@ public class MessageUtils {
      * @param res the resource
      * @param messages the translation messages
      * @param markerType the type of marker to create
+     * @param validatedUri the URI being validated, or {@code null} to include all messages
+     * @return whether the validated resource has any errors
      * @throws CoreException if existing markers cannot be deleted
      */
-    static void processMessages(IResource res, MessageReceiver messages, String markerType) throws CoreException {
+    static boolean processMessages(IResource res, MessageReceiver messages, String markerType, URI validatedUri)
+        throws CoreException {
         res.deleteMarkers(markerType, true, IResource.DEPTH_ZERO);
+        URI expectedSource = validatedUri == null ? null : CommonPlugin.asLocalURI(validatedUri);
         DiagnosticConverterImpl conv = new DiagnosticConverterImpl();
-        final MarkerCreator markerCreator = new MarkerCreator();
+        MarkerCreator markerCreator = new MarkerCreator();
+        boolean[] hasErrors = {false};
+        IAcceptor<Issue> createMarker = issue -> {
+            URI source = issue.getUriToProblem();
+            if (expectedSource == null || source == null
+                || expectedSource.equals(CommonPlugin.asLocalURI(source.trimFragment()))) {
+                hasErrors[0] |= issue.getSeverity() == Severity.ERROR;
+                try {
+                    markerCreator.createMarker(issue, res, markerType);
+                } catch (CoreException e) {
+                    LOG.exception(e);
+                }
+            }
+        };
         for (int m = 0; m < messages.getMessageCount(); m++) {
             Message message = messages.getMessage(m);
-            LOG.info("MSG: " + message.getStatus() + " " + message.getDescription());
-            conv.convertValidatorDiagnostic(ValidationUtils.processMessage(message), new IAcceptor<Issue>() {
-                
-                @Override
-                public void accept(Issue issue) {
-                    try {
-                        markerCreator.createMarker(issue, res, markerType);
-                    } catch (CoreException e) {
-                        EASyLoggerFactory.INSTANCE.getLogger(getClass(), BundleId.ID).exception(e);
-                    }
-                }
-            });
+            Issue parserIssue = message.getParserIssue();
+            if (parserIssue != null) {
+                createMarker.accept(parserIssue);
+            } else {
+                conv.convertValidatorDiagnostic(ValidationUtils.processMessage(message), createMarker);
+            }
         }
+        return hasErrors[0];
     }
 
 }

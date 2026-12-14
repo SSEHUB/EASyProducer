@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 import org.eclipse.core.resources.IFile;
+import org.eclipse.core.resources.IMarker;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.IResourceDelta;
@@ -136,7 +137,7 @@ public class Builder extends IncrementalProjectBuilder {
         List<IFile> changedFiles = new ArrayList<>();
         boolean fullBuild = delta == null || (delta.getFlags() & IResourceDelta.OPEN) != 0;
         int languageScope = CHANGED_FILES;
-        boolean reload = false;
+        boolean reload = fullBuild;
         if (!fullBuild) {
             List<IResourceDelta> modelChanges = collectModelChanges(delta, modelFiles, progress.split(1));
             for (IResourceDelta change : modelChanges) {
@@ -163,12 +164,33 @@ public class Builder extends IncrementalProjectBuilder {
 
         List<IFile> files = fullBuild || languageScope != CHANGED_FILES
             ? collectProjectFiles(fullBuild ? Integer.MAX_VALUE : languageScope, modelFiles, progress) : changedFiles;
-        files.sort(Comparator.comparingInt(file -> languageOrder(file.getFileExtension())));
+        files.sort(Comparator.comparingInt((IFile file) -> languageOrder(file.getFileExtension())).reversed());
         SubMonitor validation = progress.split(1).setWorkRemaining(files.size());
+        boolean easyValidation = ValidationUtils.getValidationMode() == ValidationMode.EASY_BUILDER;
+        boolean ivmlErrors = easyValidation && !fullBuild && languageScope < IVML_ORDER;
+        ivmlErrors &= !files.isEmpty() && hasIvmlErrors(modelFiles);
         for (IFile file : files) {
-            validation.subTask("Validating " + file.getProjectRelativePath());
-            updateMarkers(file, utilities.get(file.getFileExtension()), validation.split(1));
+            String extension = file.getFileExtension();
+            SubMonitor fileProgress = validation.split(1);
+            if (ivmlErrors && !"ivml".equals(extension)) {
+                // Translating VIL or VTL against an invalid variability model reports cascades of unknown types.
+                clearSemanticMarkers(file);
+            } else {
+                validation.subTask("Validating " + file.getProjectRelativePath());
+                boolean hasErrors = updateMarkers(file, utilities.get(extension), fileProgress);
+                ivmlErrors |= "ivml".equals(extension) && hasErrors;
+            }
         }
+    }
+
+    private boolean hasIvmlErrors(Predicate<IFile> modelFiles) throws CoreException {
+        for (IMarker marker : getProject().findMarkers(VALIDATION_MARKER, false, IResource.DEPTH_INFINITE)) {
+            if (marker.getResource() instanceof IFile file && "ivml".equals(file.getFileExtension())
+                && modelFiles.test(file) && marker.getAttribute(IMarker.SEVERITY, -1) == IMarker.SEVERITY_ERROR) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private List<IResourceDelta> collectModelChanges(IResourceDelta delta, Predicate<IFile> modelFiles,
@@ -230,8 +252,15 @@ public class Builder extends IncrementalProjectBuilder {
         return "vtl".equals(extension) ? VTL_ORDER : Integer.MAX_VALUE;
     }
 
-    private void updateMarkers(IFile file, ModelUtility<?, ?> utility, SubMonitor progress) {
+    private void clearSemanticMarkers(IFile file) throws CoreException {
+        // Remove generic markers from earlier EASy builds as well.
+        file.deleteMarkers(MarkerTypes.NORMAL_VALIDATION, false, IResource.DEPTH_ZERO);
+        file.deleteMarkers(VALIDATION_MARKER, false, IResource.DEPTH_ZERO);
+    }
+
+    private boolean updateMarkers(IFile file, ModelUtility<?, ?> utility, SubMonitor progress) {
         URI uri = URI.createFileURI(file.getLocation().toOSString());
+        boolean hasErrors = false;
         try {
             Resource resource;
             if (ValidationUtils.getValidationMode() == ValidationMode.EASY_BUILDER) {
@@ -239,7 +268,7 @@ public class Builder extends IncrementalProjectBuilder {
                 progress.checkCanceled();
                 // Remove generic markers from earlier EASy builds. Xtext replaces its own validation types.
                 file.deleteMarkers(MarkerTypes.NORMAL_VALIDATION, false, IResource.DEPTH_ZERO);
-                MessageUtils.processMessages(file, result.getReceiver(), VALIDATION_MARKER);
+                hasErrors = MessageUtils.processMessages(file, result.getReceiver(), VALIDATION_MARKER, uri);
                 resource = utility.getResourceSet(true).getResource(uri, false);
             } else {
                 resource = utility.getResourceSet(true).getResource(uri, true);
@@ -257,5 +286,6 @@ public class Builder extends IncrementalProjectBuilder {
         } catch (CoreException | IOException e) {
             LOG.exception(e);
         }
+        return hasErrors;
     }
 }

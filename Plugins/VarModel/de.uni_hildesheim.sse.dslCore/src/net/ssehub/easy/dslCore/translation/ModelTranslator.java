@@ -118,6 +118,11 @@ public abstract class ModelTranslator <E extends ExpressionTranslator> extends M
     public void error(Diagnostic diagnostic) {
         expressionTranslator.error(diagnostic);
     }
+
+    @Override
+    public void error(Diagnostic diagnostic, org.eclipse.emf.common.util.URI source) {
+        expressionTranslator.error(diagnostic, source);
+    }
     
     /**
      * Adds a message.

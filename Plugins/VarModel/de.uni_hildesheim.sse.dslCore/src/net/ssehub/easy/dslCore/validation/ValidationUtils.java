@@ -18,6 +18,7 @@ import org.eclipse.xtext.diagnostics.Severity;
 import org.eclipse.xtext.util.Arrays;
 import org.eclipse.xtext.validation.CheckType;
 import org.eclipse.xtext.validation.FeatureBasedDiagnostic;
+import org.eclipse.xtext.validation.ValidationMessageAcceptor;
 
 import net.ssehub.easy.basics.logger.EASyLoggerFactory;
 import net.ssehub.easy.basics.logger.EASyLoggerFactory.EASyLogger;
@@ -116,7 +117,7 @@ public class ValidationUtils {
         }
         return createDiagnostic(severity, message.getDescription(),
                 message.getCause(), message.getCausingFeature(),
-                message.getCode(), /* offset, length, */null);
+                ValidationMessageAcceptor.INSIGNIFICANT_INDEX, null);
     }
 
     // checkstyle: stop parameter number check
@@ -128,7 +129,7 @@ public class ValidationUtils {
      * @param message the message
      * @param object the causing EMF element in the parse tree
      * @param feature the causing grammar feature
-     * @param index an optional index value (aka code)
+     * @param index the index of the feature value
      * @param code a textual description of the code (may be <b>null</b>)
      * @param issueData optional user specific data
      * @return the created diagnostic element
