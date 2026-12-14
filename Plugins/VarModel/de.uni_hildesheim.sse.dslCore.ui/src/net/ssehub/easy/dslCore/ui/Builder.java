@@ -97,10 +97,11 @@ public class Builder extends IncrementalProjectBuilder {
     @Override
     protected IProject[] build(int kind, Map<String, String> args, IProgressMonitor monitor) throws CoreException {
         boolean execute = true;
+        // disable (false), takes long, produces unneeded issues
         if (kind == FULL_BUILD) {
-            execute = isEnabled(args, "easy.builder.full", true);
+            execute = isEnabled(args, "easy.builder.full", false); 
         } else if (kind == INCREMENTAL_BUILD || kind == AUTO_BUILD) {
-            execute = isEnabled(args, "easy.builder.incremental", true);
+            execute = isEnabled(args, "easy.builder.incremental", false);
         }
         if (execute) {
             updateMarkers(kind == FULL_BUILD ? null : getDelta(getProject()), monitor);
