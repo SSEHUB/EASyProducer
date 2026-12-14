@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <site>
-   <description url="http://projects.sse.uni-hildesheim.de/eclipse/update-sites/easy_nightly">
+   <description url="https://projects.sse.uni-hildesheim.de/eclipse/update-sites/easy/nightly/">
       Nightly builds of EASy-Producer 2.0
    </description>
    <bundle id="net.ssehub.easy.producer.ui">

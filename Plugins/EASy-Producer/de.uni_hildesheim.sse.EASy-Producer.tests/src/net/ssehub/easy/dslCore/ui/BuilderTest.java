@@ -45,7 +45,14 @@ import net.ssehub.easy.producer.eclipse.persistency.eclipse.EASyNature;
 /** Tests validation markers through the registered Eclipse builder. */
 public class BuilderTest {
 
-    private static final String INVALID_IVML = "project Example {\n    Boolean withPluginsDflt = \"false\";\n}";
+    private static final String VALID_IVML = """
+        project Example {
+            const Boolean withPluginsDflt = false;
+            Boolean withPlugins = withPluginsDflt;
+            freeze { withPluginsDflt; }
+        }
+        """;
+    private static final String INVALID_IVML = VALID_IVML.replace("= false;", "= \"true\";");
     
     // checkstyle: stop exception type check
     // checkstyle: stop method length check
@@ -139,7 +146,7 @@ public class BuilderTest {
             Assert.assertTrue(markers[0].exists());
 
             vtlMarker = vtl.createMarker(Builder.VALIDATION_MARKER);
-            write(ivml, "project Example {\n    Boolean withPluginsDflt = false;\n}");
+            write(ivml, VALID_IVML);
             project.build(IncrementalProjectBuilder.INCREMENTAL_BUILD, null);
             Assert.assertEquals(1, reloads.get());
             Assert.assertEquals(0, ivml.findMarkers(Builder.VALIDATION_MARKER, false, IResource.DEPTH_ZERO).length);
@@ -208,9 +215,15 @@ public class BuilderTest {
             Assert.assertEquals(0, outsideModelPath.findMarkers(Builder.VALIDATION_MARKER, false,
                 IResource.DEPTH_ZERO).length);
 
-            write(ivml, "project Example { Boolean withPluginsDflt = false; }");
+            write(ivml, VALID_IVML);
             project.build(IncrementalProjectBuilder.INCREMENTAL_BUILD, null);
             Assert.assertFalse(markers[0].exists());
+
+            write(ivml, INVALID_IVML);
+            project.build(IncrementalProjectBuilder.INCREMENTAL_BUILD, null);
+            markers = ivml.findMarkers(Builder.VALIDATION_MARKER, false, IResource.DEPTH_ZERO);
+            Assert.assertEquals(1, markers.length);
+            checkEditorAnnotation(ivml, markers[0]);
         } finally {
             if (project.exists()) {
                 net.ssehub.easy.producer.eclipse.persistency.eclipse.PersistenceUtils.closeProject(project);

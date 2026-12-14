@@ -9,7 +9,6 @@
         <echo file="testdata.dir" append="false">${home.vil.rt.tests.dir}/testdata</echo>
         <maven pomFile="pom.xml" goal="deploy"/>
 
-        <delete failonerror="false" dir="bin"/>
         <delete failonerror="false" dir=".m2"/>     
     </target>
 </project>
