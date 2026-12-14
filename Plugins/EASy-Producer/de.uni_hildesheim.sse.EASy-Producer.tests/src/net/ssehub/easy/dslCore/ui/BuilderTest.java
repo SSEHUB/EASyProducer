@@ -115,6 +115,7 @@ public class BuilderTest {
             Assert.assertFalse(legacyMarker.exists());
             IMarker[] markers = ivml.findMarkers(Builder.VALIDATION_MARKER, false, IResource.DEPTH_ZERO);
             Assert.assertEquals(1, markers.length);
+            Assert.assertEquals(1, reloads.getAndSet(0));
             Assert.assertTrue(markers[0].isSubtypeOf(IMarker.PROBLEM));
             Assert.assertEquals(IMarker.SEVERITY_ERROR, markers[0].getAttribute(IMarker.SEVERITY, -1));
             Assert.assertEquals(2, markers[0].getAttribute(IMarker.LINE_NUMBER, -1));
@@ -156,6 +157,30 @@ public class BuilderTest {
             Assert.assertFalse(vilMarker.exists());
             Assert.assertFalse(vtlMarker.exists());
             Assert.assertTrue(unrelated.exists());
+
+            String invalidVil = """
+                vilScript Example () {
+                    main() = : {
+                        Integer value = "text";
+                    }
+                }
+                """;
+            write(vil, invalidVil);
+            project.build(IncrementalProjectBuilder.INCREMENTAL_BUILD, null);
+            int variable = invalidVil.indexOf("value");
+            checkMarkerLocation(vil, 3, variable, variable + "value".length());
+
+            String invalidSyntax = """
+                project Example {
+                    Boolean a = false;
+
+                    Boolean b = );
+                }
+                """;
+            write(ivml, invalidSyntax);
+            project.build(IncrementalProjectBuilder.INCREMENTAL_BUILD, null);
+            int declaration = invalidSyntax.lastIndexOf("Boolean");
+            checkMarkerLocation(ivml, 4, declaration, declaration + "Boolean".length());
         } finally {
             Activator.setModelReloader(originalReloader);
             if (location != null) {
@@ -167,8 +192,6 @@ public class BuilderTest {
         }
     }
     
-    // checkstyle: resume method length check
-
     /**
      * Builds a configured model before the project has been loaded into the model registry.
      *
@@ -200,18 +223,47 @@ public class BuilderTest {
             project.getFolder("src/main").create(false, true, null);
             models.create(false, true, null);
             IFile ivml = models.getFile("Example." + ModelUtility.INSTANCE.getExtension());
+            IFile importer = models.getFile("AImporter.ivml");
+            IFile dependency = models.getFile("ZDependency.ivml");
+            IFile warning = models.getFile("WarnDiscouragedName.ivml");
+            IFile vtl = models.getFile("BadTemplate.vtl");
+            IFile javaExpression = models.getFile("JavaExpression.vtl");
             IFile outsideModelPath = project.getFile("Outside.ivml");
             write(project.getFile(".EASyProducer"), """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <configuration>
                     <path kind="IVML" value="src/main/easy/" />
+                    <path kind="VTL" value="src/main/easy/" />
                 </configuration>
                 """);
             write(ivml, INVALID_IVML);
+            write(importer, "project AImporter { import ZDependency; Boolean value = flag; }");
+            write(dependency, "project ZDependency { Boolean flag = true; }");
+            String discouragedName = """
+                project WarnDiscouragedName {
+                    Boolean
+                        Version = false;
+                }
+                """;
+            write(warning, discouragedName);
+            write(vtl, "template BadTemplate() { def main() { new NoSuchArtifact(); } }");
+            write(javaExpression, """
+                template JavaExpression() {
+                    def JavaCodeExpression example() { new JavaCodeExpression(); }
+                }
+                """);
             write(outsideModelPath, "project Outside { Boolean a = \"false\"; }");
             Assert.assertFalse(ValidationUtils.isInPath(URI.createFileURI(ivml.getLocation().toOSString())));
 
             project.build(IncrementalProjectBuilder.FULL_BUILD, null);
+            Assert.assertEquals(0, importer.findMarkers(Builder.VALIDATION_MARKER, false,
+                IResource.DEPTH_ZERO).length);
+            IMarker[] warningMarkers = warning.findMarkers(Builder.VALIDATION_MARKER, false, IResource.DEPTH_ZERO);
+            Assert.assertEquals(1, warningMarkers.length);
+            Assert.assertEquals(IMarker.SEVERITY_WARNING, warningMarkers[0].getAttribute(IMarker.SEVERITY, -1));
+            int name = discouragedName.indexOf("Version");
+            checkMarkerLocation(warning, 3, name, name + "Version".length());
+            Assert.assertEquals(0, vtl.findMarkers(Builder.VALIDATION_MARKER, false, IResource.DEPTH_ZERO).length);
             IMarker[] markers = ivml.findMarkers(Builder.VALIDATION_MARKER, false, IResource.DEPTH_ZERO);
             Assert.assertEquals(1, markers.length);
             checkEditorAnnotation(ivml, markers[0]);
@@ -221,12 +273,16 @@ public class BuilderTest {
             write(ivml, VALID_IVML);
             project.build(IncrementalProjectBuilder.INCREMENTAL_BUILD, null);
             Assert.assertFalse(markers[0].exists());
+            Assert.assertTrue(vtl.findMarkers(Builder.VALIDATION_MARKER, false, IResource.DEPTH_ZERO).length > 0);
+            Assert.assertEquals(0, javaExpression.findMarkers(Builder.VALIDATION_MARKER, false,
+                IResource.DEPTH_ZERO).length);
 
             write(ivml, INVALID_IVML);
             project.build(IncrementalProjectBuilder.INCREMENTAL_BUILD, null);
             markers = ivml.findMarkers(Builder.VALIDATION_MARKER, false, IResource.DEPTH_ZERO);
             Assert.assertEquals(1, markers.length);
             checkEditorAnnotation(ivml, markers[0]);
+            Assert.assertEquals(0, vtl.findMarkers(Builder.VALIDATION_MARKER, false, IResource.DEPTH_ZERO).length);
         } finally {
             if (project.exists()) {
                 net.ssehub.easy.producer.eclipse.persistency.eclipse.PersistenceUtils.closeProject(project);
@@ -238,7 +294,34 @@ public class BuilderTest {
         }
     }
 
+    // checkstyle: resume method length check
     // checkstyle: resume exception type check
+
+    /**
+     * Checks that a marker covers the expected characters on the given line.
+     *
+     * @param file the file with the marker
+     * @param line the expected line
+     * @param start the expected start of the marker range
+     * @param end the expected end of the marker range
+     * @throws CoreException if the markers cannot be read
+     */
+    private static void checkMarkerLocation(IFile file, int line, int start, int end) throws CoreException {
+        IMarker[] markers = file.findMarkers(Builder.VALIDATION_MARKER, false, IResource.DEPTH_ZERO);
+        StringBuilder locations = new StringBuilder();
+        for (IMarker marker : markers) {
+            int actualLine = marker.getAttribute(IMarker.LINE_NUMBER, -1);
+            int actualStart = marker.getAttribute(IMarker.CHAR_START, -1);
+            int actualEnd = marker.getAttribute(IMarker.CHAR_END, -1);
+            if (line == actualLine && start == actualStart && end == actualEnd) {
+                return;
+            }
+            locations.append(marker.getAttribute(IMarker.MESSAGE)).append(" at line ").append(actualLine)
+                .append(", character range ").append(actualStart).append('-').append(actualEnd).append('\n');
+        }
+        Assert.fail("No marker at line " + line + ", character range " + start + "-" + end + " in " + file
+            + "\nActual markers:\n" + locations);
+    }
 
     /**
      * Checks that Xtext can show the diagnostic and preserves it when refreshing its validation markers.
