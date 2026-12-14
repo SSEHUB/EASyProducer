@@ -32,6 +32,7 @@ import org.eclipse.xtext.ui.editor.validation.MarkerIssueProcessor;
 import org.eclipse.xtext.ui.util.IssueUtil;
 import org.eclipse.xtext.ui.validation.MarkerTypeProvider;
 import org.junit.Assert;
+import org.junit.Assume;
 import org.junit.Test;
 
 import de.uni_hildesheim.sse.BuildLangModelUtility;
@@ -64,6 +65,7 @@ public class BuilderTest {
      */
     @Test
     public void testValidationMarkersAndBuildScope() throws Exception {
+        Assume.assumeTrue(Builder.ENABLED);
         Platform.getBundle("net.ssehub.easy.producer.ui").start();
         IWorkspace workspace = ResourcesPlugin.getWorkspace();
         IWorkspaceDescription settings = workspace.getDescription();
@@ -174,6 +176,7 @@ public class BuilderTest {
      */
     @Test
     public void testBuildUsesConfiguredPathsBeforeModelRegistration() throws Exception {
+        Assume.assumeTrue(Builder.ENABLED);
         Platform.getBundle("net.ssehub.easy.producer.ui").start();
         IWorkspace workspace = ResourcesPlugin.getWorkspace();
         IWorkspaceDescription settings = workspace.getDescription();
@@ -239,6 +242,9 @@ public class BuilderTest {
 
     /**
      * Checks that Xtext can show the diagnostic and preserves it when refreshing its validation markers.
+     * 
+     * @param file the expected file
+     * @param marker the expected marker
      */
     private static void checkEditorAnnotation(IFile file, IMarker marker) throws CoreException {
         Document document = new Document(INVALID_IVML);
