@@ -62,6 +62,7 @@ import static net.ssehub.easy.dslCore.validation.ValidationUtils.isInPath;
 @SuppressWarnings("restriction")
 public class Builder extends IncrementalProjectBuilder {
 
+    public static final boolean ENABLED = false; // disable for now, takes long, produces unneeded issues
     public static final EASyLogger LOG = EASyLoggerFactory.INSTANCE.getLogger(Builder.class, BundleId.ID);
     public static final String BUILDER_ID = "de.uni_hildesheim.sse.EASy-Producer.Builder";
     public static final String VALIDATION_MARKER = Activator.PLUGIN_ID + ".validation";
@@ -97,11 +98,10 @@ public class Builder extends IncrementalProjectBuilder {
     @Override
     protected IProject[] build(int kind, Map<String, String> args, IProgressMonitor monitor) throws CoreException {
         boolean execute = true;
-        // disable (false), takes long, produces unneeded issues
         if (kind == FULL_BUILD) {
-            execute = isEnabled(args, "easy.builder.full", false); 
+            execute = isEnabled(args, "easy.builder.full", ENABLED); 
         } else if (kind == INCREMENTAL_BUILD || kind == AUTO_BUILD) {
-            execute = isEnabled(args, "easy.builder.incremental", false);
+            execute = isEnabled(args, "easy.builder.incremental", ENABLED);
         }
         if (execute) {
             updateMarkers(kind == FULL_BUILD ? null : getDelta(getProject()), monitor);
