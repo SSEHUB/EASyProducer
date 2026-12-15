@@ -4,32 +4,35 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.StringJoiner;
 
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.jface.viewers.StyledString;
-import org.eclipse.xtext.nodemodel.ICompositeNode;
+import org.eclipse.xtext.EcoreUtil2;
 import org.eclipse.xtext.nodemodel.INode;
+import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 
 import de.uni_hildesheim.sse.BuildLangModelUtility;
 import de.uni_hildesheim.sse.vil.expressions.ResourceRegistry;
-import de.uni_hildesheim.sse.vil.expressions.expressionDsl.LogicalExpression;
 import de.uni_hildesheim.sse.vil.expressions.expressionDsl.Parameter;
+import de.uni_hildesheim.sse.vil.expressions.expressionDsl.ParameterList;
 import de.uni_hildesheim.sse.vil.expressions.expressionDsl.VariableDeclaration;
 import de.uni_hildesheim.sse.vil.expressions.expressionDsl.impl.CallImpl;
 import de.uni_hildesheim.sse.vil.expressions.expressionDsl.impl.ExpressionOrQualifiedExecutionImpl;
 import de.uni_hildesheim.sse.vil.expressions.expressionDsl.impl.VariableDeclarationImpl;
 import de.uni_hildesheim.sse.vil.expressions.ui.contentassist.ExpressionDslProposalProviderUtility;
+import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.For;
 import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.ImplementationUnit;
 import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.LanguageUnit;
 import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.LoopVariable;
-import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.RuleConditions;
 import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.RuleDeclaration;
 import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.RuleElement;
 import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.RuleElementBlock;
 import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.ScriptContents;
-import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.impl.ImplementationUnitImpl;
 import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.impl.MapImpl;
 import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.impl.RuleDeclarationImpl;
 import net.ssehub.easy.basics.modelManagement.ModelInfo;
@@ -42,9 +45,6 @@ import net.ssehub.easy.instantiation.core.model.vilTypes.TypeRegistry;
 /**
  * A utility class for determining different elements in the VIL build model based on the
  * more generic information provided by the Xtext UI functionalities (typically EObject, etc.)
- * 
- * Please note if multiple VIL scripts are defined in the same file, the proposals of the content
- * assist may be wrong!
  * 
  * @author kroeher
  * @author dernek
@@ -106,36 +106,24 @@ public class VilBuildLangProposalProviderUtility extends ExpressionDslProposalPr
      * <b>null</b> if no rule parameters are defined.
      */
     public List<StyledString> getAllRules(INode node, boolean deleteSelf) {
-        List<StyledString> result = null;
-        if (node != null) {
-           List<RuleDeclaration> allRules = getAllRules(getActiveVilScript(node));
-           if (hasElements(allRules)) {
-               if (deleteSelf) {
-                   allRules.remove(getParentRule(node));
-               }
-               result = new ArrayList<StyledString>();
-               for (RuleDeclaration ruleDecl : allRules) {
-                   if (ruleDecl != null) {
-                       String ruleName = ruleDecl.getName() + "(";
-                       if (ruleDecl.getParamList() != null && hasElements(ruleDecl.getParamList().getParam())) {
-                           EList<Parameter> paramList = ruleDecl.getParamList().getParam();
-                           String parameterString = "";
-                           for (Parameter param : paramList) {
-                               parameterString = parameterString + getTypeName(param.getType());
-                               parameterString = parameterString + " " + param.getName() + ", ";
-                           }
-                           parameterString = parameterString.substring(0, parameterString.length() -2);
-                           ruleName = ruleName + parameterString + ")";
-                       } else {
-                           ruleName = ruleName + ")";
-                       }
-                       StyledString displayString = new StyledString();
-                       displayString.append(ruleName);
-                       displayString.append(" : Rule", StyledString.QUALIFIER_STYLER);
-                       result.add(displayString);
-                   }
-               }
-           }
+        List<RuleDeclaration> rules = getAllRules(getActiveVilScript(node));
+        if (!hasElements(rules)) {
+            return null;
+        }
+        RuleDeclaration currentRule = deleteSelf ? getParentRule(node) : null;
+        List<StyledString> result = new ArrayList<>();
+        for (RuleDeclaration rule : rules) {
+            if (rule != currentRule && rule.getName() != null) {
+                StringJoiner signature = new StringJoiner(", ", rule.getName() + "(", ")");
+                if (rule.getParamList() != null) {
+                    for (Parameter parameter : rule.getParamList().getParam()) {
+                        signature.add(getTypeName(parameter.getType()) + " " + parameter.getName());
+                    }
+                }
+                StyledString display = new StyledString(signature.toString());
+                display.append(" : Rule", StyledString.QUALIFIER_STYLER);
+                result.add(display);
+            }
         }
         return result;
     }
@@ -298,6 +286,113 @@ public class VilBuildLangProposalProviderUtility extends ExpressionDslProposalPr
         return opsToDisplayString(getAvailableInstantiators(node));
     }
 
+    /**
+     * Finds visible names by walking from the innermost scope out to the active script.
+     *
+     * @param model the semantic context of the caret
+     * @param offset the caret offset for sequential declarations
+     * @return the names paired with their display types in lexical scope order
+     */
+    public Map<String, String> getVisibleVariables(EObject model, int offset) {
+        return getVisibleVariables(model, offset, false);
+    }
+
+    /**
+     * Finds visible variables with optional filtering for initialized declarations.
+     *
+     * @param model the semantic context of the caret
+     * @param offset the caret offset for sequential declarations
+     * @param initializedOnly whether variable declarations need an initializer
+     * @return the names paired with their display types in lexical scope order
+     */
+    private Map<String, String> getVisibleVariables(EObject model, int offset, boolean initializedOnly) {
+        Map<String, String> variables = new LinkedHashMap<>();
+        boolean withinRule = false;
+        for (EObject current = model; current != null; current = current.eContainer()) {
+            if (current instanceof RuleElementBlock block) {
+                addBlockVariables(variables, block, offset, initializedOnly);
+            } else if (current instanceof RuleDeclaration rule) {
+                withinRule = true;
+                addParameters(variables, rule.getParamList());
+                for (String name : List.of("LHS", "RHS", "FROM", "TO")) {
+                    variables.putIfAbsent(name, "<Type?>");
+                }
+            } else if (current instanceof LanguageUnit script) {
+                addParameters(variables, script.getParam());
+                List<VariableDeclaration> globals = getAllVariables(script);
+                if (globals != null) {
+                    for (VariableDeclaration global : globals) {
+                        addVariable(variables, global, withinRule ? Integer.MAX_VALUE : offset, initializedOnly);
+                    }
+                }
+                variables.putIfAbsent("OTHERPROJECTS", "Set");
+                variables.putIfAbsent("SCRIPTDIR", "String");
+            }
+        }
+        return variables;
+    }
+
+    /**
+     * Adds the local declarations and iterators visible within a rule block.
+     *
+     * @param variables the names already collected
+     * @param block the current block
+     * @param offset the caret offset
+     * @param initializedOnly whether variable declarations need an initializer
+     */
+    private static void addBlockVariables(Map<String, String> variables, RuleElementBlock block, int offset,
+        boolean initializedOnly) {
+        for (RuleElement element : block.getElements()) {
+            addVariable(variables, element.getVarDecl(), offset, initializedOnly);
+        }
+        List<LoopVariable> iterators = List.of();
+        if (block.eContainer() instanceof For loop) {
+            iterators = loop.getVar();
+        } else if (block.eContainer() instanceof MapImpl map) {
+            iterators = map.getVar();
+        }
+        for (LoopVariable iterator : iterators) {
+            if (iterator.getVar() != null) {
+                String type = getTypeName(iterator.getType());
+                variables.putIfAbsent(iterator.getVar(), type.isEmpty() ? "<Type?>" : type);
+            }
+        }
+    }
+
+    /**
+     * Adds a complete declaration preceding the caret.
+     *
+     * @param variables the names already collected
+     * @param variable the variable declaration, if present
+     * @param offset the caret offset
+     * @param initializedOnly whether the declaration needs an initializer
+     */
+    private static void addVariable(Map<String, String> variables, VariableDeclaration variable, int offset,
+        boolean initializedOnly) {
+        if (variable != null && variable.getName() != null && (!initializedOnly || variable.getExpression() != null)) {
+            INode node = NodeModelUtils.getNode(variable);
+            if (node != null && node.getEndOffset() <= offset) {
+                variables.putIfAbsent(variable.getName(), getTypeName(variable.getType()));
+            }
+        }
+    }
+
+    /**
+     * Adds the named parameters of the current rule or script.
+     *
+     * @param variables the names already collected
+     * @param parameters the parameter list, if present
+     */
+    private static void addParameters(Map<String, String> variables, ParameterList parameters) {
+        if (parameters != null) {
+            for (Parameter parameter : parameters.getParam()) {
+                if (parameter.getName() != null) {
+                    variables.putIfAbsent(parameter.getName(), getTypeName(parameter.getType()));
+                }
+            }
+        }
+    }
+
     @Override
     public List<StyledString> getParentParameters(INode node) {
         List<StyledString> parentParamList = null;
@@ -370,29 +465,15 @@ public class VilBuildLangProposalProviderUtility extends ExpressionDslProposalPr
      * @return <code>List&lt;String&gt;</code> with the parameter types. Can be <b>null</b>.
      */
     public List<String> searchForRuleParameterTypes(String toSearch, INode node) {
-        List<String> parameterTypes = null;
-        if (node != null) {
-            List<RuleDeclaration> allRules = getAllRules(getActiveVilScript(node));
-            for (RuleDeclaration rule : allRules) {
-                if (rule != null) {
-                    if (rule.getName() != null) {
-                        if (rule.getName().equals(toSearch)) {
-                            parameterTypes = new ArrayList<String>();
-                            if (rule.getParamList() != null) {
-                                if (rule.getParamList().getParam() != null) {
-                                    for (Parameter param : rule.getParamList().getParam()) {
-                                        String toAdd = getTypeName(param.getType());
-                                        //System.out.println("SearchForTypes: " + toAdd);
-                                        parameterTypes.add(toAdd); 
-                                    }                           
-                                }
-                            }
-                        }    
-                    }
+        List<RuleDeclaration> rules = getAllRules(getActiveVilScript(node));
+        if (rules != null) {
+            for (RuleDeclaration rule : rules) {
+                if (rule.getName() != null && rule.getName().equals(toSearch) && rule.getParamList() != null) {
+                    return rule.getParamList().getParam().stream().map(p -> getTypeName(p.getType())).toList();
                 }
             }
         }
-        return parameterTypes;
+        return null;
     }
     
     /**
@@ -434,123 +515,30 @@ public class VilBuildLangProposalProviderUtility extends ExpressionDslProposalPr
     }
     
     /**
-     * Returns a List with all variables in the document, which have a specified type.
-     * @param node the last complete node, when the content assist is used.
-     * @param typeList the <code>List&lt;String&gt;</code> with all types.
-     * @param completeDefsOnly <b>true</b> if you only want full declared variables, <b>false</b> if you don't.
-     * @return a <code>List&lt;StyledString&gt;</code> with all proposals, which are ready to display in the content assist.
-     * Maybe <b>null</b> if no variables found.
+     * Finds visible variables matching a rule parameter type.
+     *
+     * @param node the node before the current argument
+     * @param types the accepted types
+     * @param initializedOnly whether variable declarations need an initializer
+     * @return the typed proposals, or {@code null} if there is no context
      */
-    public List<StyledString> getAllVarsForType(INode node, List<String> typeList, boolean completeDefsOnly) {
-        List<StyledString> result = null;
-        if (node != null) {
-            // Take all Vars inside of the rule
-            result = new ArrayList<StyledString>();
-            List<VariableDeclaration> varDecls = getRuleVars(node);
-            if (hasElements(varDecls)) {                
-                for (VariableDeclaration varDecl : varDecls) {
-                    if (completeDefsOnly) {
-                        if (varDecl.getExpression() != null) {
-                            for (String type : typeList) {
-                                if (varDecl.getType().getName().getQname().get(0).equals(type)) {
-                                    String varName = varDecl.getName();
-                                    String varType = getTypeName(varDecl.getType());
-                                    StyledString displayString = new StyledString();
-                                    displayString.append(varName);
-                                    displayString.append(" : " + varType, StyledString.QUALIFIER_STYLER);
-                                    result.add(displayString);                                  
-                                }
-                            }
-                        }
-                    } else {
-                        for (String type : typeList) {
-                            if (varDecl.getType().getName().getQname().get(0).equals(type)) {
-                                String varName = varDecl.getName();
-                                String varType = getTypeName(varDecl.getType());
-                                StyledString displayString = new StyledString();
-                                displayString.append(varName);
-                                displayString.append(" : " + varType, StyledString.QUALIFIER_STYLER);
-                                result.add(displayString);
-                            }
-                        }
-                    }
-                }
-            }
-            // take parameters from rule
-            List<Parameter> paramList = getRuleParams(node);
-            if (hasElements(paramList)) {
-                for (Parameter parameter : paramList) {
-                    for (String type : typeList) {
-                        if (parameter.getType().getName().getQname().get(0).equals(type)) {
-                            String varName = parameter.getName();
-                            String vartype = getTypeName(parameter.getType());
-                            StyledString displayString = new StyledString();
-                            displayString.append(varName);
-                            displayString.append(" : " + vartype, StyledString.QUALIFIER_STYLER);
-                            result.add(displayString);   
-                        }  
-                    }
-                }
-            }
-            
-            // take all vars from script
-            LanguageUnit activeScript = getActiveVilScript(node);
-            if (activeScript != null) {
-                List<VariableDeclaration> varDeclarations = getAllVariables(activeScript);
-                if (hasElements(varDecls)) {
-                    for (VariableDeclaration varDecl : varDeclarations) {
-                        if (completeDefsOnly) {
-                            for (String type : typeList) {
-                                if (varDecl.getType().getName().getQname().get(0).equals(type)) {
-                                    if (varDecl.getExpression() != null) {
-                                        String varName = varDecl.getName();
-                                        String vartype = getTypeName(varDecl.getType());
-                                        StyledString displayString = new StyledString();
-                                        displayString.append(varName);
-                                        displayString.append(" : " + vartype, StyledString.QUALIFIER_STYLER);
-                                        result.add(displayString);                                
-                                    } 
-                                }
-                            }
-                        } else {
-                            for (String type : typeList) {
-                                if (varDecl.getType().getName().getQname().get(0).equals(type)) {
-                                    String varName = varDecl.getName();
-                                    String vartype = getTypeName(varDecl.getType());
-                                    StyledString displayString = new StyledString();
-                                    displayString.append(varName);
-                                    displayString.append(" : " + vartype, StyledString.QUALIFIER_STYLER);
-                                    result.add(displayString);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            
-            //take all script parameters
-            activeScript = getActiveVilScript(node);
-            if (activeScript != null && activeScript.getParam() != null && hasElements(activeScript.getParam().getParam())) {
-                EList<Parameter> scriptParamList = activeScript.getParam().getParam();
-                for (Parameter param : scriptParamList) {
-                    for (String type : typeList) {
-                        if (param.getType().getName().getQname().get(0).equals(type)) {
-                            String varName = param.getName();
-                            String vartype = getTypeName(param.getType());
-                            StyledString displayString = new StyledString();
-                            displayString.append(varName);
-                            displayString.append(" : " + vartype, StyledString.QUALIFIER_STYLER);
-                            result.add(displayString); 
-                        }
-                    }
-                }
-            }
-            
+    public List<StyledString> getAllVarsForType(INode node, List<String> types, boolean initializedOnly) {
+        if (node == null) {
+            return null;
         }
-        
+        EObject scope = NodeModelUtils.findActualSemanticObjectFor(node);
+        Map<String, String> visible = getVisibleVariables(scope, node.getEndOffset(), initializedOnly);
+        List<StyledString> result = new ArrayList<>();
+        for (Map.Entry<String, String> variable : visible.entrySet()) {
+            if (types.contains(variable.getValue())) {
+                StyledString display = new StyledString(variable.getKey());
+                display.append(" : " + variable.getValue(), StyledString.QUALIFIER_STYLER);
+                result.add(display);
+            }
+        }
         return result;
     }
-    
+
     public boolean isMainRuleDeclared(INode node) {
         boolean result = false;
         LanguageUnit activeScript = getActiveVilScript(node);
@@ -561,7 +549,7 @@ public class VilBuildLangProposalProviderUtility extends ExpressionDslProposalPr
                 for (EObject element : scriptContentElements) {
                     if (element != null && element instanceof RuleDeclarationImpl) {
                         RuleDeclarationImpl potentialMainRule = (RuleDeclarationImpl) element;
-                        if (potentialMainRule.getName().equals("main")) {
+                        if ("main".equals(potentialMainRule.getName())) {
                             result = true;
                         }
                     }
@@ -572,25 +560,19 @@ public class VilBuildLangProposalProviderUtility extends ExpressionDslProposalPr
     }
     
     public String getScriptParametersForMainRule(INode node) {
-        String result = null;
-        if (node != null) {
-            LanguageUnit activeScript = getActiveVilScript(node);
-            if (activeScript != null && activeScript.getParam() != null && hasElements(activeScript.getParam().getParam())) {
-                EList<Parameter> paramList = activeScript.getParam().getParam();
-                result = "";
-                for (Parameter param : paramList) {
-                    String varName = param.getName();
-                    String type = getTypeName(param.getType());
-                    result += type + " " + varName + ", ";
+        LanguageUnit script = getActiveVilScript(node);
+        if (script == null) {
+            return null;
+        }
+        StringJoiner parameters = new StringJoiner(", ");
+        if (script.getParam() != null) {
+            for (Parameter parameter : script.getParam().getParam()) {
+                if (parameter.getName() != null) {
+                    parameters.add(getTypeName(parameter.getType()) + " " + parameter.getName());
                 }
             }
         }
-        if (!result.equals("")) {
-            result = result.substring(0, result.length() - 2);
-        } else {
-            result = null;
-        }
-        return result;
+        return parameters.toString();
     }
     
     /**
@@ -601,23 +583,15 @@ public class VilBuildLangProposalProviderUtility extends ExpressionDslProposalPr
      * object can be found.
      */
     private LanguageUnit getActiveVilScript(INode node) {
-        LanguageUnit activeScript = null;
-        ICompositeNode rootNode = node.getRootNode();        
-        if (rootNode != null && rootNode.getSemanticElement() != null) {
-            EObject semanticRootElement = rootNode.getSemanticElement();
-            if (semanticRootElement instanceof ImplementationUnitImpl) {
-                ImplementationUnitImpl vilImplementationUnit = (ImplementationUnitImpl) semanticRootElement;
-                EList<LanguageUnit> scriptList = vilImplementationUnit.getScripts();
-                if (hasElements(scriptList)) {
-                    /*
-                     *  Note that here only a single script is available, as we are beginning with the root
-                     *  node of the current parse tree. This means, we only know the current script at this point.
-                     */
-                    activeScript = scriptList.get(0);
-                }
-            }
+        if (node == null) {
+            return null;
         }
-        return activeScript;
+        EObject semanticElement = NodeModelUtils.findActualSemanticObjectFor(node);
+        LanguageUnit script = EcoreUtil2.getContainerOfType(semanticElement, LanguageUnit.class);
+        if (script == null && semanticElement instanceof ImplementationUnit unit && unit.getScripts().size() == 1) {
+            script = unit.getScripts().get(0);
+        }
+        return script;
     }
     
     /**
@@ -628,7 +602,7 @@ public class VilBuildLangProposalProviderUtility extends ExpressionDslProposalPr
      */
     private List<RuleDeclaration> getAllRules(LanguageUnit activeScript) {
         List<RuleDeclaration> ruleList = null;
-        ScriptContents scriptContents = activeScript.getContents();
+        ScriptContents scriptContents = activeScript == null ? null : activeScript.getContents();
         if (scriptContents != null && hasElements(scriptContents.getElements())) {
             List<EObject> scriptContentElements = scriptContents.getElements();
             ruleList = new ArrayList<RuleDeclaration>();
@@ -664,54 +638,25 @@ public class VilBuildLangProposalProviderUtility extends ExpressionDslProposalPr
     
     @Override
     protected String getMatchingType(INode node, String id) {
-        String typeName = "";
-        if (id.equals("OTHERPROJECTS")) {
-            typeName = "Set";
-        } else if (id.equals("SCRIPTDIR")) {
-            typeName = "String";
-        } else {
-            /*
-             * Search in the parent-element if the identifier "id" is defined in it.
-             * If yes, return the type of "id". If not, do the same search for the next
-             * parent recursively.
-             */
-            if (node != null && id != null && !id.isEmpty()) {
-                INode parent = node.getParent();
-                if (parent != null) {
-                    EObject parentSemanticElement = parent.getSemanticElement();
-                    /*
-                     * Because of the VIL build-structure, we can restrict the search to map, rules and the 
-                     * entire script. More fine-grained searches like in a rule-body may be possible but with this
-                     * granularity we can also directly search for, i.e. rule parameters, in the same step.
-                     */
-                    while (parentSemanticElement instanceof RuleElementBlock) {
-                        parentSemanticElement = parentSemanticElement.eContainer();
-                    }
-                    if (parentSemanticElement instanceof MapImpl) {
-                        MapImpl map = (MapImpl) parentSemanticElement;
-                        typeName = getType(map.getBlock(), id);
-                    }
-                    if (parentSemanticElement instanceof RuleDeclarationImpl) {
-                        RuleDeclarationImpl rule = (RuleDeclarationImpl) parentSemanticElement;
-                        typeName = getType(rule, id);
-                    }
-                    if (parentSemanticElement instanceof ImplementationUnitImpl) {
-                        LanguageUnit activeScript = getActiveVilScript(parent);
-                        typeName = getType(activeScript, id);
-                    }
-                    if (typeName.isEmpty()) {
-                        typeName = getMatchingType(parent, id);
-                        // If no element was found - even after complete recursion - try to find an operation with this name
-                        if (typeName.isEmpty()) {
-                            typeName = getReturnType(id, node);
-                        }
-                    }
-                }
-            }            
+        if (node == null || id == null || id.isEmpty()) {
+            return "";
         }
-        return typeName;
+        EObject scope = NodeModelUtils.findActualSemanticObjectFor(node);
+        String type = getVisibleVariables(scope, node.getEndOffset()).get(id);
+        if (type != null) {
+            return type;
+        }
+        List<RuleDeclaration> rules = getAllRules(getActiveVilScript(node));
+        if (rules != null) {
+            for (RuleDeclaration rule : rules) {
+                if (id.equals(rule.getName()) && rule.getType() != null) {
+                    return getTypeName(rule.getType());
+                }
+            }
+        }
+        return getReturnType(id, node);
     }
-    
+
     /**
      * Returns a list with all available instantiators.
      * @param node the last complete node which provides the basic information for retrieving the operations.
@@ -755,129 +700,6 @@ public class VilBuildLangProposalProviderUtility extends ExpressionDslProposalPr
                     typeName = getTypeName(varDecl.getType());
                 }
             }
-        }
-        return typeName;
-    }
-    
-    /**
-     * Get the name of the type of an VIL element based on the name (identifier) of this element.
-     * 
-     * @param ruleDecl <code>RuleDeclarationImpl</code> the parent-rule in which the element of interest is used in.
-     * @param name <code>String</code> the name of the element as a string for which the type will be determined.
-     * @return <code>String</code> the name of the type of the VIL element or an empty <code>String</code> if the type
-     * could not be determined. Never <b>null</b>.
-     */
-    private String getType(RuleDeclarationImpl ruleDecl, String name) {
-        String typeName = "";
-        if (ruleDecl != null && !name.isEmpty()) {
-            // If the name of the element is LHS, it identifies the first precondition of the given rule
-            RuleConditions cond = ruleDecl.getConditions();
-            if (name.equals("LHS") && null != cond && hasElements(cond.getPreconditions())) {
-                LogicalExpression ruleFirstPrecondition = cond.getPreconditions().get(0);
-                // Can only be a path match, an artefact or an artefact collection (as defined in the language specification)
-                typeName = getType(ruleFirstPrecondition, name);
-            } else {
-                // Check if declaration of the element identified by "name" is part of the rule element block 
-                typeName = getType(ruleDecl.getBlock(), name);
-                // Otherwise, check if the element is a rule parameter
-                if (typeName.isEmpty() && null != ruleDecl.getParamList() 
-                    && hasElements(ruleDecl.getParamList().getParam())) {
-                    EList<Parameter> ruleParameters = ruleDecl.getParamList().getParam();
-                    for (Parameter param : ruleParameters) {
-                        if (param != null && param.getName().equals(name)) {
-                            typeName = getTypeName(param.getType()); 
-                        }
-                    }   
-                }                
-            }
-        }
-        return typeName;
-    }
-    
-    /**
-     * Get the name of the type of an VIL element based on the name (identifier) of this element.
-     * 
-     * @param logExpr a <code>LogicalExpression</code> in which the element of interest is used.
-     * @param name <code>String</code> name of the element as a string for which the type will be determined
-     * @return <code>String</code> name of the type of the VIL element or an empty <code>String</code> if the type
-     * could not be determined. Never <b>null</b>.
-     */
-    private String getType(LogicalExpression logExpr, String name) {
-        String typeName = "";
-        if (logExpr != null && !name.isEmpty()) {
-            // TODO: finish this   
-        }
-        return typeName;
-    }
-     
-    /**
-     * Get the name of the type of an VIL element based on the name (identifier) of this element.
-     * 
-     * @param ruleElBlock <code>RuleElementBlock</code> the rule implementation (complete rule representation) in which the 
-     * search for the type will start
-     * @param name <code>String</code> the name of the element as a string for which the type will be determined.
-     * @return <code>String</code> name of the type of the VIL element or an empty <code>String</code> if the type
-     * could not be determined. Never <b>null</b>.
-     */
-    private String getType(RuleElementBlock ruleElBlock, String name) {
-        String typeName = "";
-        if (hasElements(ruleElBlock) && name != null && !name.isEmpty()) {
-            for (int i = 0; i < ruleElBlock.getElements().size(); i++) {
-                RuleElement ruleElement = ruleElBlock.getElements().get(i);
-                if (ruleElement.getVarDecl() != null) {
-                    VariableDeclaration varDeclElement = ruleElement.getVarDecl();
-                    if (varDeclElement.getName().equals(name)) {
-                        typeName = getTypeName(varDeclElement.getType());
-                    }
-                }
-            }
-        }
-        return typeName;
-    }
-    
-    /**
-     * Get the name of the type of an VIL element based on the name (identifier) of this element.
-     * 
-     * @param script <code>LanguageUnit</code> script in which the search for the type will start.
-     * @param name <code>String</code> name of the element as a string for which the type will be determined.
-     * @return <code>String</code> name of the type of the VIL element or an empty <code>String</code> if the type
-     * could not be determined. Never <b>null</b>.
-     */
-    private String getType(LanguageUnit script, String name) {
-        String typeName = "";
-        if (script != null && !name.isEmpty()) {
-            // Check if the element identified by "name" is part of the script's variables (incl. rule variables, etc.)
-            List<VariableDeclaration> varDecls = getAllVariables(script);
-            if (hasElements(varDecls)) {
-                for (VariableDeclaration varDecl : varDecls) {
-                    if (varDecl != null && varDecl.getName() != null && varDecl.getName().equals(name)) {
-                        typeName = getTypeName(varDecl.getType());
-                    }
-                }
-            }
-            // Otherwise, the element may identify a script parameter 
-            if (typeName.isEmpty() && script.getParam() != null && hasElements(script.getParam().getParam())) {
-                EList<Parameter> paramList = script.getParam().getParam();
-                for (Parameter param : paramList) {
-                    if (param.getName() != null && param.getName().equals(name)) {
-                        typeName = getTypeName(param.getType());
-                    }
-                }
-            }
-            // Otherwise, the element may identify a rule in the script
-            if (typeName.isEmpty()) {
-                List<RuleDeclaration> ruleDecls = getAllRules(script);
-                if (hasElements(ruleDecls)) {
-                    for (RuleDeclaration ruleDecl : ruleDecls) {
-                        if (ruleDecl.getName() != null && ruleDecl.getName().equals(name) && ruleDecl.getType() != null) {
-                            typeName = getTypeName(ruleDecl.getType());
-                        }
-                    }
-                }
-            }
-            
-            // TODO extend this to searches in parent-script, imports and load properties! (IVML decision variables?)
-            
         }
         return typeName;
     }
@@ -946,7 +768,7 @@ public class VilBuildLangProposalProviderUtility extends ExpressionDslProposalPr
         List<VariableDeclaration> result = null;
         if (node != null) {
             RuleDeclarationImpl rule = getParentRule(node);
-            if (hasElements(rule.getBlock())) {
+            if (rule != null && hasElements(rule.getBlock())) {
                 result = getRuleElementBlockVars(rule.getBlock());
             }
         }

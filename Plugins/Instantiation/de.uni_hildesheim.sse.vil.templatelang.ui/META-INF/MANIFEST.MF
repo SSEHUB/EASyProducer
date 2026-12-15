@@ -24,7 +24,8 @@ Require-Bundle: de.uni_hildesheim.sse.vil.templatelang;visibility:=reexport,
  net.ssehub.easy.instantiation.core,
  net.ssehub.easy.dslCore.ui
 Service-Component: OSGI-INF/vtlFactory.xml
-Import-Package: org.apache.log4j
+Import-Package: net.ssehub.easy.dslCore.ui.contentAssist;version="[1.1.0,2.0.0)",
+ org.apache.log4j
 Bundle-RequiredExecutionEnvironment: JavaSE-17
 Export-Package: de.uni_hildesheim.sse.vil.templatelang.ui.contentassist,
  de.uni_hildesheim.sse.vil.templatelang.ui.internal,

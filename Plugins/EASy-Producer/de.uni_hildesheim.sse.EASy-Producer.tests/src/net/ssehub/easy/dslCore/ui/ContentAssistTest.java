@@ -12,7 +12,9 @@ import java.util.Map;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.jface.text.Document;
 import org.eclipse.jface.text.ITextViewer;
+import org.eclipse.jface.text.TextSelection;
 import org.eclipse.jface.text.contentassist.ICompletionProposal;
+import org.eclipse.jface.viewers.ISelectionProvider;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.xtext.resource.IResourceFactory;
 import org.eclipse.xtext.resource.XtextResource;
@@ -26,10 +28,127 @@ import org.junit.Test;
 import com.google.inject.Injector;
 
 import de.uni_hildesheim.sse.vil.templatelang.ui.internal.TemplatelangActivator;
-import de.uni_hildesheim.sse.vil.templatelang.ui.contentassist.TemplateLangProposalProvider;
+import de.uni_hildesheim.sse.vil.buildlang.ui.internal.BuildlangActivator;
 
 /** Checks content assist through the Eclipse language injector. */
 public class ContentAssistTest {
+
+    /**
+     * Checks script, rule, block and loop scopes inside a nested VIL statement.
+     *
+     * @throws IOException if the test script cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testNestedVilRule() throws IOException, ReflectiveOperationException {
+        String text = String.join("\n",
+            "vilScript Different(String otherScript) {}",
+            "vilScript Demo(String scriptParam) {",
+            "    String global;",
+            "    main(String ruleParam) = : {",
+            "        String outer;",
+            "        for (String item : values) {",
+            "            String parent;",
+            "            if (true) {",
+            "                |",
+            "                String later;",
+            "            } else {",
+            "                String sibling;",
+            "            }",
+            "        }",
+            "    }",
+            "}");
+        Document document = new Document(text.replace("|", ""));
+        List<String> proposals = getVilProposals(document, text.indexOf('|')).stream()
+            .map(ICompletionProposal::getDisplayString).toList();
+        for (String name : List.of("scriptParam", "global", "ruleParam", "outer", "item", "parent")) {
+            Assert.assertTrue(name + " is missing from " + proposals, proposals.contains(name + " : String"));
+        }
+        for (String name : List.of("later", "sibling", "otherScript")) {
+            Assert.assertFalse(name + " leaked into " + proposals, proposals.contains(name + " : String"));
+        }
+    }
+
+    /**
+     * Checks completion and replacement of a prefix in an incomplete VIL statement.
+     *
+     * @throws IOException if the test script cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testIncompleteVilStatement() throws IOException, ReflectiveOperationException {
+        String text = "vilScript Demo() { main() = : { String localName; if (true) { localN| } } }";
+        Document document = new Document(text.replace("|", ""));
+        List<ICompletionProposal> proposals = getVilProposals(document, text.indexOf('|'));
+        ICompletionProposal proposal = proposals.stream().filter(p -> "localName : String".equals(p.getDisplayString()))
+            .findFirst().orElseThrow(() -> new AssertionError("Missing completion for localName"));
+        proposal.apply(document);
+        Assert.assertEquals(text.replace("localN|", "localName"), document.get());
+    }
+
+    /**
+     * Checks that an initializer sees the surrounding map iterator and earlier declarations.
+     *
+     * @throws IOException if the test script cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testVilInitializerInMap() throws IOException, ReflectiveOperationException {
+        String text = "vilScript Demo() { main() = : { map(String item : values) { String current = it|; }; } }";
+        Document document = new Document(text.replace("|", ""));
+        List<String> proposals = getVilProposals(document, text.indexOf('|')).stream()
+            .map(ICompletionProposal::getDisplayString).toList();
+        Assert.assertTrue(proposals.toString(), proposals.contains("item : String"));
+    }
+
+    /**
+     * Checks that typed rule arguments include matching variables from a nested block.
+     *
+     * @throws IOException if the test script cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testVilRuleArgument() throws IOException, ReflectiveOperationException {
+        String text = "vilScript Demo() { sink(String input) = : {} "
+            + "main() = : { if (true) { String nested; Integer nextNumber; sink(ne|); } } }";
+        Document document = new Document(text.replace("|", ""));
+        List<String> proposals = getVilProposals(document, text.indexOf('|')).stream()
+            .map(ICompletionProposal::getDisplayString).toList();
+        Assert.assertTrue(proposals.toString(), proposals.contains("nested : String"));
+        Assert.assertFalse(proposals.toString(), proposals.contains("nextNumber : Integer"));
+    }
+
+    /**
+     * Checks that completion resolves the type of a nested local receiver.
+     *
+     * @throws IOException if the test script cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testVilOperationOnNestedVariable() throws IOException, ReflectiveOperationException {
+        String text = "vilScript Demo() { main() = : { if (true) { String local; Integer n = local.len|; } } }";
+        Document document = new Document(text.replace("|", ""));
+        ICompletionProposal proposal = getVilProposals(document, text.indexOf('|')).stream()
+            .filter(p -> p.getDisplayString().startsWith("length(")).findFirst()
+            .orElseThrow(() -> new AssertionError("Missing String.length proposal"));
+        proposal.apply(document);
+        Assert.assertEquals(text.replace("len|", "length()"), document.get());
+    }
+
+    /**
+     * Checks that script-body completion still offers a rule in a script without parameters.
+     *
+     * @throws IOException if the test script cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testVilScriptBody() throws IOException, ReflectiveOperationException {
+        String text = "vilScript Demo() { | }";
+        Document document = new Document(text.replace("|", ""));
+        List<String> proposals = getVilProposals(document, text.indexOf('|')).stream()
+            .map(ICompletionProposal::getDisplayString).toList();
+        Assert.assertTrue(proposals.toString(), proposals.contains("main"));
+    }
 
     /**
      * Checks that an empty nested block inherits variables from enclosing scopes.
@@ -93,15 +212,45 @@ public class ContentAssistTest {
         throws IOException, ReflectiveOperationException {
         Injector injector = TemplatelangActivator.getInstance().getInjector(
             TemplatelangActivator.DE_UNI_HILDESHEIM_SSE_VIL_TEMPLATELANG_TEMPLATELANG);
+        return getProposals(injector, "vtl", document, offset);
+    }
+
+    /**
+     * Collects proposals from the VIL editor bindings.
+     *
+     * @param document the script text
+     * @param offset the cursor offset
+     * @return the completion proposals
+     * @throws IOException if the test resource cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    private static List<ICompletionProposal> getVilProposals(Document document, int offset)
+        throws IOException, ReflectiveOperationException {
+        Injector injector = BuildlangActivator.getInstance().getInjector(
+            BuildlangActivator.DE_UNI_HILDESHEIM_SSE_VIL_BUILDLANG_VILBUILDLANGUAGE);
+        return getProposals(injector, "vil", document, offset);
+    }
+
+    /**
+     * Runs the editor's bound completion factory and proposal provider.
+     *
+     * @param injector the editor injector
+     * @param extension the language's file extension
+     * @param document the document to complete
+     * @param offset the cursor offset
+     * @return the completion proposals
+     * @throws IOException if the test resource cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    private static List<ICompletionProposal> getProposals(Injector injector, String extension, Document document,
+        int offset) throws IOException, ReflectiveOperationException {
         IResourceFactory resources = injector.getInstance(IResourceFactory.class);
-        XtextResource resource = (XtextResource) resources.createResource(URI.createURI("memory:/Demo.vtl"));
+        XtextResource resource = (XtextResource) resources.createResource(URI.createURI("memory:/Demo." + extension));
         resource.load(new ByteArrayInputStream(document.get().getBytes(StandardCharsets.UTF_8)), Map.of());
         ContentAssistContext.Factory factory = injector.getInstance(ContentAssistContext.Factory.class);
         ContentAssistContext[] contexts = factory.create(createViewer(document, offset), offset, resource);
         IContentProposalProvider provider = injector.getInstance(IContentProposalProvider.class);
-        Field images = TemplateLangProposalProvider.class.getDeclaredField("imageHelper");
-        images.setAccessible(true);
-        images.set(provider, new IImageHelper.NullImageHelper());
+        replaceImageHelpers(provider);
         List<ICompletionProposal> proposals = new ArrayList<>();
         ICompletionProposalAcceptor acceptor = new ICompletionProposalAcceptor() {
             @Override
@@ -121,6 +270,25 @@ public class ContentAssistTest {
     }
 
     /**
+     * Replaces the image helpers in the provider and its base classes for headless tests.
+     *
+     * @param provider the injected proposal provider
+     * @throws IllegalAccessException if a helper cannot be replaced
+     */
+    private static void replaceImageHelpers(IContentProposalProvider provider) throws IllegalAccessException {
+        Class<?> type = provider.getClass();
+        while (type != null) {
+            for (Field field : type.getDeclaredFields()) {
+                if (field.getType() == IImageHelper.class) {
+                    field.setAccessible(true);
+                    field.set(provider, new IImageHelper.NullImageHelper());
+                }
+            }
+            type = type.getSuperclass();
+        }
+    }
+
+    /**
      * Provides the document and selection required by the context factory.
      *
      * @param document the parsed text
@@ -135,6 +303,11 @@ public class ContentAssistTest {
                 }
                 if ("getSelectedRange".equals(method.getName())) {
                     return new Point(offset, 0);
+                }
+                if ("getSelectionProvider".equals(method.getName())) {
+                    return Proxy.newProxyInstance(ISelectionProvider.class.getClassLoader(),
+                        new Class<?>[] {ISelectionProvider.class},
+                        (selectionProxy, selectionMethod, selectionArgs) -> new TextSelection(document, offset, 0));
                 }
                 throw new UnsupportedOperationException(method.getName());
             });

@@ -4,6 +4,7 @@
 package de.uni_hildesheim.sse.vil.buildlang.ui.contentassist;
 
 import java.util.List;
+import java.util.Map;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.jface.text.contentassist.ICompletionProposal;
@@ -11,6 +12,7 @@ import org.eclipse.jface.viewers.StyledString;
 import org.eclipse.xtext.Assignment;
 import org.eclipse.xtext.Keyword;
 import org.eclipse.xtext.RuleCall;
+import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 import org.eclipse.xtext.ui.IImageHelper;
 import org.eclipse.xtext.ui.editor.contentassist.ContentAssistContext;
 import org.eclipse.xtext.ui.editor.contentassist.ICompletionProposalAcceptor;
@@ -18,6 +20,7 @@ import org.eclipse.xtext.ui.editor.contentassist.ICompletionProposalAcceptor;
 import com.google.inject.Inject;
 
 import de.uni_hildesheim.sse.vil.buildlang.ui.resources.Images;
+import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.RuleElementBlock;
 import de.uni_hildesheim.sse.vil.expressions.expressionDsl.impl.CallImpl;
 import de.uni_hildesheim.sse.vil.expressions.translation.Utils;
 
@@ -180,27 +183,35 @@ public class VilBuildLanguageProposalProvider extends AbstractVilBuildLanguagePr
     }
     
     @Override
-    public void completeRuleElementBlock_Elements(EObject model, Assignment assignment, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-        debug("completeRuleElementBlock_Elements");
-        /*
-         * Propose an individual artifact or artifact collection in terms of a global script variable and parameter.
-         * Operations on a variable that yield such an artifact (collection) will be proposed
-         * by the completeSubCall_Call-method.
-         */
-        proposeScriptParamsVars(model, assignment, context, acceptor, false);
-        /*
-         *  Propose further parent parameters and/or variables (e.g. in case of surrounding maps [this includes also
-         *  the proposal of exisint rule parameters and variables])
-         */
-        proposeParentParamsVars(model, assignment, context, acceptor, false);
-        // Propose already defined rules
+    public void completeRuleElementBlock_Elements(EObject model, Assignment assignment, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        EObject scope = model instanceof RuleElementBlock ? model
+            : NodeModelUtils.findActualSemanticObjectFor(context.getLastCompleteNode());
+        proposeVisibleVariables(scope, context, acceptor);
         proposeDefinedRules(model, assignment, context, acceptor, false);     
-        // Propose "execute", "map", "join", and "instantiate" 
         proposeBasicRuleCommands(model, assignment, context, acceptor);
-        // Propose all available instantiators
+        completeVariableDeclaration_Type(model, assignment, context, acceptor);
         proposeInstantiators(model, assignment, context, acceptor);
-        // Propose all (last parameter = true) available operations
         proposeOperations(model, assignment, context, acceptor, true);
+    }
+
+    /**
+     * Proposes names from the innermost scope through the active script.
+     *
+     * @param scope the semantic element at the caret
+     * @param context the completion context
+     * @param acceptor the proposal acceptor
+     */
+    private void proposeVisibleVariables(EObject scope, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        Map<String, String> variables = getUtility().getVisibleVariables(scope, context.getOffset());
+        for (Map.Entry<String, String> variable : variables.entrySet()) {
+            String name = variable.getKey();
+            StyledString label = new StyledString(name);
+            label.append(" : " + variable.getValue(), StyledString.QUALIFIER_STYLER);
+            acceptor.accept(createCompletionProposal(name, label, imageHelper.getImage(Images.NAME_PARAM), 900,
+                context.getPrefix(), context));
+        }
     }
 
     @Override
@@ -323,51 +334,32 @@ public class VilBuildLanguageProposalProvider extends AbstractVilBuildLanguagePr
     }
     
     @Override
-    protected void proposeParamsWithSpecifiedTypes(EObject model, Assignment assignment, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-        debug("proposeParamsWithSpecifiedTypes");
-        debugPath2Root(context.getLastCompleteNode());
-//        ExpressionOrQualifiedExecutionImpl impl = getUtility().getExprOrExecution(context.getLastCompleteNode());
-//        System.out.println("EXECUTION: " + impl.get);
-        
-        List<String> typeList = null;
+    protected void proposeParamsWithSpecifiedTypes(EObject model, Assignment assignment, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
         CallImpl call = getUtility().getCallImpl(context.getLastCompleteNode());
-        if (call != null) {
-            String ruleName = Utils.getQualifiedNameString(call.getName());
-            System.out.println("RULENAME OF THE CALL: " + ruleName);
-            typeList = getUtility().searchForRuleParameterTypes(ruleName, context.getLastCompleteNode());
-        } else {
-            System.out.println("CALL = NULL");
+        if (call == null || call.getName() == null) {
+            return;
         }
-        
+        String ruleName = Utils.getQualifiedNameString(call.getName());
+        List<String> typeList = getUtility().searchForRuleParameterTypes(ruleName, context.getLastCompleteNode());
         if (typeList != null) {
-            List<StyledString> proposalList = getUtility().getAllVarsForType(context.getLastCompleteNode(), typeList, false);     
-            if (proposalList != null) {
-                for (StyledString toDisplay : proposalList) {
-                    String toEditor = toDisplay.getString().substring(0, toDisplay.getString().indexOf(":") -1);
-                    acceptor.accept(createCompletionProposal(toEditor, toDisplay,
-                            imageHelper.getImage(Images.NAME_PARAM), 800, context.getPrefix(), context));
-                }
+            List<StyledString> proposals = getUtility().getAllVarsForType(context.getLastCompleteNode(),
+                typeList, false);
+            for (StyledString display : proposals) {
+                String name = display.getString().substring(0, display.getString().indexOf(" : "));
+                acceptor.accept(createCompletionProposal(name, display, imageHelper.getImage(Images.NAME_PARAM), 800,
+                    context.getPrefix(), context));
             }
         }
     }
     
     @Override
-    public void completeVariableDeclaration_Expression(EObject model, Assignment assignment, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-        debug("completeVariableDeclaration_Expression");
-        // Propose script parameters and already declared/defined variables
-        proposeScriptParamsVars(model, assignment, context, acceptor, true); 
-        // Propose all operations (as we do not know what the user wants to define)
+    public void completeVariableDeclaration_Expression(EObject model, Assignment assignment,
+        ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+        proposeVisibleVariables(model, context, acceptor);
         proposeOperations(model, assignment, context, acceptor, true);
-        // Propose join expression
         proposeJoinExpression(model, assignment, context, acceptor);
-        // Propose instantiators
         proposeInstantiators(model, assignment, context, acceptor);
-        /*
-         *  In case, that the variable declaration expression is nested in a rule, a map-
-         *  or join-expression, or any combination of this, propose the already defined
-         *  variables and parameters of these parent-elements.
-         */
-        proposeParentParamsVars(model, assignment, context, acceptor, true);
     }
     
     @Override

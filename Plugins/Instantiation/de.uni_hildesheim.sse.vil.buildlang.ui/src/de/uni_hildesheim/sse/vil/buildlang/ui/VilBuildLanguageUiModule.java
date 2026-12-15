@@ -4,13 +4,26 @@
 package de.uni_hildesheim.sse.vil.buildlang.ui;
 
 import org.eclipse.ui.plugin.AbstractUIPlugin;
+import org.eclipse.xtext.ui.editor.contentassist.ContentAssistContext;
+
+import de.uni_hildesheim.sse.vil.buildlang.ui.contentassist.VilContentAssistContextFactory;
 
 /**
  * Use this class to register components to be used within the Eclipse IDE.
  */
 public class VilBuildLanguageUiModule extends AbstractVilBuildLanguageUiModule {
 
-	public VilBuildLanguageUiModule(AbstractUIPlugin plugin) {
-		super(plugin);
-	}
+    /**
+     * Creates the VIL editor module.
+     *
+     * @param plugin the VIL UI bundle
+     */
+    public VilBuildLanguageUiModule(AbstractUIPlugin plugin) {
+        super(plugin);
+    }
+
+    @Override
+    public Class<? extends ContentAssistContext.Factory> bindContentAssistContext$Factory() {
+        return VilContentAssistContextFactory.class;
+    }
 }
