@@ -15,6 +15,7 @@ import org.eclipse.xtext.Assignment;
 import org.eclipse.xtext.Keyword;
 import org.eclipse.xtext.RuleCall;
 import org.eclipse.xtext.nodemodel.INode;
+import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 import org.eclipse.xtext.ui.IImageHelper;
 import org.eclipse.xtext.ui.editor.contentassist.ConfigurableCompletionProposal;
 import org.eclipse.xtext.ui.editor.contentassist.ContentAssistContext;
@@ -607,19 +608,32 @@ public class IvmlProposalProvider extends ExpressionProposalProvider {
     @Override
     public void completeVariableDeclarationPart_Default(EObject model, Assignment assignment,
         ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-        
-        IDocument doc = context.getViewer().getDocument();
-        String type = findDeclarationType(doc, context.getOffset());
-
-        // proposes Operations and already declared variables to assign for the
-        // type of the variable.
-        proposeDecisionVariablesToAssign(type, type, context, acceptor);
-        // for enum declarations
+        String type = getInitializerType(model, context);
+        if (!proposeVisibleVariables(model, context, acceptor)) {
+            proposeDecisionVariablesToAssign(type, type, context, acceptor);
+        }
         proposeEnumsToAssign(type, context, acceptor);
-        // for compound declarations
-        autocompleteCompoundAssign(context, acceptor); // not yet migrated
-        // DerivedTypes (such as setOf(Type))
-        proposeDerivedTypesToAssign(context, acceptor); // not yet migrated
+        autocompleteCompoundAssign(context, acceptor);
+        proposeDerivedTypesToAssign(context, acceptor);
+    }
+
+    /**
+     * Finds the declared type of the variable being initialized.
+     *
+     * @param model the semantic context of the initializer
+     * @param context the completion context
+     * @return the type's spelling in the editor
+     */
+    private static String getInitializerType(EObject model, ContentAssistContext context) {
+        if (model instanceof VariableDeclarationPart part && part.eContainer() instanceof VariableDeclaration parent) {
+            Type type = parent.getType();
+            INode node = type == null ? null : NodeModelUtils.getNode(type);
+            if (node != null) {
+                return NodeModelUtils.getTokenText(node);
+            }
+        }
+        IDocument document = context.getViewer().getDocument();
+        return findDeclarationType(document, context.getReplaceRegion().getOffset() - 1);
     }
     
 

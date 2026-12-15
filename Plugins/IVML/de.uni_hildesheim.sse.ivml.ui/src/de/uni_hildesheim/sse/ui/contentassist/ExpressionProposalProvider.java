@@ -19,6 +19,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.eclipse.emf.ecore.EObject;
@@ -28,6 +29,7 @@ import org.eclipse.jface.text.contentassist.ICompletionProposal;
 import org.eclipse.jface.viewers.StyledString;
 import org.eclipse.xtext.Assignment;
 import org.eclipse.xtext.nodemodel.INode;
+import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 import org.eclipse.xtext.ui.IImageHelper;
 import org.eclipse.xtext.ui.editor.contentassist.ContentAssistContext;
 import org.eclipse.xtext.ui.editor.contentassist.ICompletionProposalAcceptor;
@@ -40,6 +42,7 @@ import de.uni_hildesheim.sse.ivml.AssignmentExpression;
 import de.uni_hildesheim.sse.ivml.Call;
 import de.uni_hildesheim.sse.ivml.EqualityExpression;
 import de.uni_hildesheim.sse.ivml.Expression;
+import de.uni_hildesheim.sse.ivml.ExpressionAccess;
 import de.uni_hildesheim.sse.ivml.ExpressionStatement;
 import de.uni_hildesheim.sse.ivml.FeatureCall;
 import de.uni_hildesheim.sse.ivml.ImplicationExpression;
@@ -51,6 +54,7 @@ import de.uni_hildesheim.sse.ivml.Project;
 import de.uni_hildesheim.sse.ivml.RelationalExpression;
 import de.uni_hildesheim.sse.ivml.ContainerOp;
 import de.uni_hildesheim.sse.ivml.TypedefCompound;
+import de.uni_hildesheim.sse.ivml.Type;
 import de.uni_hildesheim.sse.ivml.UnaryExpression;
 import de.uni_hildesheim.sse.ivml.Value;
 import de.uni_hildesheim.sse.translation.Utils;
@@ -76,6 +80,9 @@ import net.ssehub.easy.varModel.model.datatypes.IntegerType;
 import net.ssehub.easy.varModel.model.datatypes.Operation;
 import net.ssehub.easy.varModel.model.datatypes.RealType;
 import net.ssehub.easy.varModel.model.datatypes.Reference;
+import net.ssehub.easy.varModel.model.datatypes.Sequence;
+import net.ssehub.easy.varModel.model.datatypes.StringType;
+import net.ssehub.easy.varModel.model.datatypes.TypeMapper;
 import net.ssehub.easy.varModel.model.datatypes.VersionType;
 
 import static net.ssehub.easy.dslCore.ui.contentAssist.ProposalProviderUtilities.*;
@@ -113,6 +120,9 @@ public class ExpressionProposalProvider extends AbstractIvmlProposalProvider  {
      */
     protected net.ssehub.easy.varModel.model.Project getVarModel(EObject model) {
         net.ssehub.easy.varModel.model.Project result = null;
+        if (model == null || model.eResource() == null) {
+            return null;
+        }
         try {
             URI uri = ModelUtility.toNetUri(model.eResource().getURI());
             
@@ -224,7 +234,7 @@ public class ExpressionProposalProvider extends AbstractIvmlProposalProvider  {
     protected void propose(DecisionVariableDeclaration decl, ContentAssistContext context, 
         ICompletionProposalAcceptor acceptor, int priority, Set<String> done) {
         String name = decl.getName();
-        if (!done.contains(name)) {
+        if (done.add(name)) {
             IModelElement parent = decl.getParent();
             while (null != parent && !(parent instanceof Project || parent instanceof Compound)) {
                 parent = parent.getParent(); // jump over attribute assignments
@@ -245,6 +255,9 @@ public class ExpressionProposalProvider extends AbstractIvmlProposalProvider  {
     @Override
     public void completeLiteral_Val(EObject model, Assignment assignment, ContentAssistContext context, 
         ICompletionProposalAcceptor acceptor) {
+        if (proposeVisibleVariables(model, context, acceptor)) {
+            return;
+        }
         net.ssehub.easy.varModel.model.Project project = getVarModel(model);
         if (null != project) {
             Set<String> done = new HashSet<String>();
@@ -268,6 +281,57 @@ public class ExpressionProposalProvider extends AbstractIvmlProposalProvider  {
                     propose((DecisionVariableDeclaration) elt, context, acceptor, 1000, done);
                 }
             }
+        }
+    }
+
+    /**
+     * Proposes live declarations in the expression's lexical scope.
+     *
+     * @param model the expression's semantic context
+     * @param context the completion context
+     * @param acceptor the proposal acceptor
+     * @return whether the live model supplied any declarations
+     */
+    protected boolean proposeVisibleVariables(EObject model, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        IvmlCompletionScope scope = new IvmlCompletionScope(model);
+        Map<String, Type> variables = scope.visibleVariables(model, context.getLastCompleteNode());
+        proposeSourceVariables(variables, context, acceptor);
+        return !variables.isEmpty();
+    }
+
+    @Override
+    public void completeExpressionAccess_Name(EObject model, Assignment assignment, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        if (model instanceof ExpressionAccess access) {
+            IvmlCompletionScope scope = new IvmlCompletionScope(access);
+            Map<String, Type> variables = scope.visibleVariables(access, context.getLastCompleteNode());
+            TypedefCompound compound = scope.receiverCompound(access, variables);
+            if (compound != null) {
+                proposeSourceVariables(scope.members(compound), context, acceptor);
+                return;
+            }
+        }
+        proposeOperations(model, context, acceptor, false);
+    }
+
+    /**
+     * Creates variable or member proposals from the current document.
+     *
+     * @param variables the names paired with their source types
+     * @param context the completion context
+     * @param acceptor the proposal acceptor
+     */
+    private void proposeSourceVariables(Map<String, Type> variables, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        int priority = 2000;
+        for (Map.Entry<String, Type> variable : variables.entrySet()) {
+            String name = variable.getKey();
+            INode typeNode = variable.getValue() == null ? null : NodeModelUtils.getNode(variable.getValue());
+            String type = typeNode == null ? "<inferred>" : NodeModelUtils.getTokenText(typeNode);
+            StyledString label = new StyledString(name + " : " + type);
+            acceptor.accept(createCompletionProposal(name, label, imageHelper.getImage(Images.NAME_VARIABLE),
+                priority--, context.getPrefix(), context));
         }
     }
     
@@ -339,6 +403,12 @@ public class ExpressionProposalProvider extends AbstractIvmlProposalProvider  {
         proposeOperations(model, context, acceptor, true);
     }
 
+    @Override
+    public void completeCall_ContainerOp(EObject model, Assignment assignment, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        completeCall_SetOp(model, assignment, context, acceptor);
+    }
+
     /**
      * Propose operations by inferring the actual IVML type. 
      * 
@@ -355,14 +425,14 @@ public class ExpressionProposalProvider extends AbstractIvmlProposalProvider  {
             ExpressionStatement ex = (ExpressionStatement) prev;
             prev = ex.getExpr();
         }
-        IDatatype type = null;
-        if (prev instanceof PrimaryExpression) {
+        IDatatype type = getSourceOperandType(model, context);
+        if (type == null && prev instanceof PrimaryExpression) {
             PrimaryExpression primEx = (PrimaryExpression) prev;
             if (null != primEx.getEx()) {
                 TypedefCompound cmpDef = findTypedefCompound(context.getCurrentNode());
                 type = inferType(primEx.getEx(), model, cmpDef);
             }
-        } else if (prev instanceof Expression) {
+        } else if (type == null && prev instanceof Expression) {
             TypedefCompound cmpDef = findTypedefCompound(context.getCurrentNode());
             type = inferType((Expression) prev, model, cmpDef);
         }
@@ -384,6 +454,32 @@ public class ExpressionProposalProvider extends AbstractIvmlProposalProvider  {
         if (type instanceof Compound) {
             propose((Compound) type, context, acceptor, 2000, new HashSet<>());
         }
+    }
+
+    /**
+     * Resolves an operation receiver declared in the current document.
+     *
+     * @param model the operation or member access at the caret
+     * @param context the completion context
+     * @return a basic or container type, if available
+     */
+    private static IDatatype getSourceOperandType(EObject model, ContentAssistContext context) {
+        if (!(model instanceof Call || model instanceof ExpressionAccess)) {
+            return null;
+        }
+        IvmlCompletionScope scope = new IvmlCompletionScope(model);
+        Type type = scope.receiverType(model, scope.visibleVariables(model, context.getLastCompleteNode()));
+        while (type != null && type.getDerived() != null) {
+            String operator = type.getDerived().getOp();
+            if ("setOf".equals(operator)) {
+                return net.ssehub.easy.varModel.model.datatypes.Set.TYPE;
+            }
+            if ("sequenceOf".equals(operator)) {
+                return Sequence.TYPE;
+            }
+            type = type.getDerived().getType();
+        }
+        return type == null || type.getType() == null ? null : TypeMapper.getType(type.getType().getType());
     }
 
     /**
@@ -645,7 +741,7 @@ public class ExpressionProposalProvider extends AbstractIvmlProposalProvider  {
             result = inferType(expression.getEx(), model, cmpDef);
         } // TODO ifex, refBy
         if (null != expression.getCalls()) {
-            inferType(expression.getCalls(), result, model, cmpDef);
+            result = inferType(expression.getCalls(), result, model, cmpDef);
         } 
         // TODO access
         return result;
@@ -742,6 +838,9 @@ public class ExpressionProposalProvider extends AbstractIvmlProposalProvider  {
         IDatatype result = null;
         operand = Reference.dereference(operand);
         operand = DerivedDatatype.resolveToBasis(operand);
+        if (operand == null) {
+            return null;
+        }
         for (int o = 0; null == result && o < operand.getOperationCount(); o++) {
             Operation op = operand.getOperation(o);
             if (containerOp == op.isContainerOperation() && op.getName().equals(name)) {
@@ -785,7 +884,7 @@ public class ExpressionProposalProvider extends AbstractIvmlProposalProvider  {
         } else if (null != value.getSelf()) {
             type = findType(model, cmpDef, null);
         } else if (null != value.getSValue()) {
-            type = BooleanType.TYPE;
+            type = StringType.TYPE;
         } else if (null != value.getVersion()) {
             type = VersionType.TYPE;
         } else if (null != value.getQValue()) {

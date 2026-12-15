@@ -9,9 +9,11 @@ import org.eclipse.xtext.ui.editor.DirtyStateEditorSupport.IConcurrentEditingCal
 import org.eclipse.xtext.ui.editor.DirtyStateEditorSupport.IDirtyStateEditorSupportClient;
 import org.eclipse.xtext.ui.editor.DirtyStateEditorSupport.InteractiveConcurrentEditingQuestion;
 import org.eclipse.xtext.ui.editor.IXtextEditorCallback;
+import org.eclipse.xtext.ui.editor.contentassist.ContentAssistContext;
 import org.eclipse.xtext.ui.editor.hyperlinking.IHyperlinkHelper;
 import org.eclipse.xtext.ui.resource.IResourceUIServiceProvider;
 
+import de.uni_hildesheim.sse.ui.contentassist.IvmlContentAssistContextFactory;
 import de.uni_hildesheim.sse.ui.hyperlinking.IvmlHyperlinkHelper;
 import net.ssehub.easy.dslCore.ui.BuilderParticipant;
 import net.ssehub.easy.dslCore.ui.EasyUiResourceServiceProvider;
@@ -21,6 +23,11 @@ import net.ssehub.easy.dslCore.ui.editors.NoNatureAddingEditorCallback;
  * Use this class to register components to be used within the IDE.
  */
 public class IvmlUiModule extends de.uni_hildesheim.sse.ui.AbstractIvmlUiModule {
+    @Override
+    public Class<? extends ContentAssistContext.Factory> bindContentAssistContext$Factory() {
+        return IvmlContentAssistContextFactory.class;
+    }
+
 	public IvmlUiModule(AbstractUIPlugin plugin) {
 		super(plugin);
 	}

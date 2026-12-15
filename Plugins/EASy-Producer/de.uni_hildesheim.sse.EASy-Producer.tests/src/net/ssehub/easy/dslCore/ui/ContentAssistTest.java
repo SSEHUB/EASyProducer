@@ -27,11 +27,136 @@ import org.junit.Test;
 
 import com.google.inject.Injector;
 
+import de.uni_hildesheim.sse.ivml.ui.internal.IvmlActivator;
 import de.uni_hildesheim.sse.vil.templatelang.ui.internal.TemplatelangActivator;
 import de.uni_hildesheim.sse.vil.buildlang.ui.internal.BuildlangActivator;
 
 /** Checks content assist through the Eclipse language injector. */
 public class ContentAssistTest {
+
+    /**
+     * Checks lexical scope in nested IVML let and conditional expressions.
+     *
+     * @throws IOException if the test project cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testNestedIvmlExpressions() throws IOException, ReflectiveOperationException {
+        String text = "project Other { Integer unrelated; } "
+            + "project Demo { Integer limit; "
+            + "def Integer calculate(Integer step) = let Integer outer = step in "
+            + "if true then let Integer inner = outer in (^0 + limit) "
+            + "else let Integer sibling = limit in sibling endif; }";
+        Document document = new Document(text.replace("^", ""));
+        List<String> proposals = getIvmlProposals(document, text.indexOf('^')).stream()
+            .map(ICompletionProposal::getDisplayString).toList();
+        for (String name : List.of("limit", "step", "outer", "inner")) {
+            Assert.assertTrue(name + " is missing from " + proposals, hasIvmlName(proposals, name));
+        }
+        for (String name : List.of("unrelated", "sibling")) {
+            Assert.assertFalse(name + " leaked into " + proposals, hasIvmlName(proposals, name));
+        }
+    }
+
+    /**
+     * Checks typed-prefix completion for an unsaved compound member in a nested eval.
+     *
+     * @throws IOException if the test project cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testIvmlNestedCompoundScope() throws IOException, ReflectiveOperationException {
+        String text = "project Demo { compound Box { Integer threshold; eval { eval { thr^ > 0; } } } }";
+        Document document = new Document(text.replace("^", ""));
+        ICompletionProposal proposal = getIvmlProposals(document, text.indexOf('^')).stream()
+            .filter(p -> p.getDisplayString().startsWith("threshold : ")).findFirst()
+            .orElseThrow(() -> new AssertionError("Missing completion for threshold"));
+        proposal.apply(document);
+        Assert.assertEquals(text.replace("thr^", "threshold"), document.get());
+    }
+
+    /**
+     * Checks completion after navigating through a compound field.
+     *
+     * @throws IOException if the test project cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testIvmlCompoundMemberChain() throws IOException, ReflectiveOperationException {
+        String header = "project Demo { compound Base { Integer value; } compound Inner refines Base {} "
+            + "compound Box { Inner inner; } Box box; Integer test = box.inner.";
+        for (String prefix : List.of("", "val")) {
+            String text = header + prefix + "^; }";
+            Document document = new Document(text.replace("^", ""));
+            ICompletionProposal proposal = getIvmlProposals(document, text.indexOf('^')).stream()
+                .filter(p -> p.getDisplayString().startsWith("value : ")).findFirst()
+                .orElseThrow(() -> new AssertionError("Missing completion for value with prefix " + prefix));
+            proposal.apply(document);
+            Assert.assertEquals(header + "value; }", document.get());
+        }
+    }
+
+    /**
+     * Checks that an iterator is visible in a predicate nested in a let expression.
+     *
+     * @throws IOException if the test project cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testIvmlContainerPredicate() throws IOException, ReflectiveOperationException {
+        String text = "project Demo { setOf(Integer) numbers; Integer bound; "
+            + "let Integer outer = bound in numbers->select(Integer item | (it^ < outer)); }";
+        Document document = new Document(text.replace("^", ""));
+        ICompletionProposal proposal = getIvmlProposals(document, text.indexOf('^')).stream()
+            .filter(p -> "item : Integer".equals(p.getDisplayString())).findFirst()
+            .orElseThrow(() -> new AssertionError("Missing completion for container iterator"));
+        proposal.apply(document);
+        Assert.assertEquals(text.replace("it^", "item"), document.get());
+    }
+
+    /**
+     * Checks that an IVML local's declared type supplies the operation proposals.
+     *
+     * @throws IOException if the test project cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testIvmlStringOperation() throws IOException, ReflectiveOperationException {
+        String text = "project Demo { let String title = \"abc\" in title.si^; }";
+        Document document = new Document(text.replace("^", ""));
+        ICompletionProposal proposal = getIvmlProposals(document, text.indexOf('^')).stream()
+            .filter(p -> p.getDisplayString().startsWith("size(")).findFirst()
+            .orElseThrow(() -> new AssertionError("Missing completion for String.size"));
+        proposal.apply(document);
+        Assert.assertEquals(text.replace("si^", "size()"), document.get());
+    }
+
+    /**
+     * Checks enum values in a declaration initializer with an empty prefix.
+     *
+     * @throws IOException if the test project cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testIvmlEnumInitializer() throws IOException, ReflectiveOperationException {
+        String text = "project Demo { enum Color { blue, red }; Color choice = ^; }";
+        Document document = new Document(text.replace("^", ""));
+        List<String> proposals = getIvmlProposals(document, text.indexOf('^')).stream()
+            .map(ICompletionProposal::getDisplayString).toList();
+        Assert.assertTrue(proposals.toString(), proposals.contains("blue : Color"));
+        Assert.assertTrue(proposals.toString(), proposals.contains("red : Color"));
+    }
+
+    /**
+     * Checks for a typed name in the proposals.
+     *
+     * @param proposals the proposal labels
+     * @param name the expected name
+     * @return whether the name was proposed
+     */
+    private static boolean hasIvmlName(List<String> proposals, String name) {
+        return proposals.stream().anyMatch(proposal -> proposal.startsWith(name + " : "));
+    }
 
     /**
      * Checks script, rule, block and loop scopes inside a nested VIL statement.
@@ -229,6 +354,21 @@ public class ContentAssistTest {
         Injector injector = BuildlangActivator.getInstance().getInjector(
             BuildlangActivator.DE_UNI_HILDESHEIM_SSE_VIL_BUILDLANG_VILBUILDLANGUAGE);
         return getProposals(injector, "vil", document, offset);
+    }
+
+    /**
+     * Collects proposals from the IVML editor bindings without registering the project on disk.
+     *
+     * @param document the project text
+     * @param offset the cursor offset
+     * @return the completion proposals
+     * @throws IOException if the test resource cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    private static List<ICompletionProposal> getIvmlProposals(Document document, int offset)
+        throws IOException, ReflectiveOperationException {
+        Injector injector = IvmlActivator.getInstance().getInjector(IvmlActivator.DE_UNI_HILDESHEIM_SSE_IVML);
+        return getProposals(injector, "ivml", document, offset);
     }
 
     /**
