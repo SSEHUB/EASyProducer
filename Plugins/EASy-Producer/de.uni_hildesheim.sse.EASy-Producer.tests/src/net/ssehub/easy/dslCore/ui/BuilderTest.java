@@ -18,6 +18,7 @@ import org.eclipse.core.resources.IWorkspaceDescription;
 import org.eclipse.core.resources.IncrementalProjectBuilder;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.IExtension;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.emf.common.util.URI;
@@ -67,6 +68,7 @@ public class BuilderTest {
     public void testValidationMarkersAndBuildScope() throws Exception {
         Assume.assumeTrue(Builder.ENABLED);
         Platform.getBundle("net.ssehub.easy.producer.ui").start();
+        checkBuilderNatureRegistration();
         IWorkspace workspace = ResourcesPlugin.getWorkspace();
         IWorkspaceDescription settings = workspace.getDescription();
         boolean autoBuilding = settings.isAutoBuilding();
@@ -190,6 +192,28 @@ public class BuilderTest {
             settings.setAutoBuilding(autoBuilding);
             workspace.setDescription(settings);
         }
+    }
+
+    /**
+     * Checks that Eclipse can associate the nature-owned builder with an unambiguous nature.
+     */
+    private static void checkBuilderNatureRegistration() {
+        IExtension[] extensions = Platform.getExtensionRegistry()
+            .getExtensionPoint(ResourcesPlugin.PI_RESOURCES, ResourcesPlugin.PT_NATURES).getExtensions();
+        int registrations = 0;
+        int builderOwners = 0;
+        for (IExtension extension : extensions) {
+            if (EASyNature.NATURE_ID.equals(extension.getUniqueIdentifier())) {
+                registrations++;
+                for (var element : extension.getConfigurationElements()) {
+                    if ("builder".equals(element.getName()) && Builder.BUILDER_ID.equals(element.getAttribute("id"))) {
+                        builderOwners++;
+                    }
+                }
+            }
+        }
+        Assert.assertEquals("EASy nature registrations", 1, registrations);
+        Assert.assertEquals("EASy nature declarations owning the builder", 1, builderOwners);
     }
     
     /**
