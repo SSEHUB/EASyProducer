@@ -12,6 +12,8 @@ import org.eclipse.jface.viewers.StyledString;
 import org.eclipse.xtext.Assignment;
 import org.eclipse.xtext.Keyword;
 import org.eclipse.xtext.RuleCall;
+import org.eclipse.xtext.nodemodel.INode;
+import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 import org.eclipse.xtext.ui.IImageHelper;
 import org.eclipse.xtext.ui.editor.contentassist.ContentAssistContext;
 import org.eclipse.xtext.ui.editor.contentassist.ICompletionProposalAcceptor;
@@ -131,101 +133,82 @@ public class TemplateLangProposalProvider extends AbstractTemplateLangProposalPr
     }
     
     @Override
-    public void completeStmtBlock_Stmts(EObject model, Assignment assignment, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-       
-        //propose scriptparameters
-        List<StyledString> proposalList = getUtility().getAllParamsFromTemplate(context.getLastCompleteNode());
-        if (proposalList != null) {
-            for (StyledString toDisplay : proposalList) {
-                String toEditor = toDisplay.getString().substring(0, toDisplay.getString().indexOf(":") -1);
-                ICompletionProposal proposal = createCompletionProposal(toEditor, toDisplay,
-                        imageHelper.getImage(Images.NAME_PARAMLIST), 1000, context.getPrefix(), context);
-                acceptor.accept(proposal);
-            }
-        }
-        
-        //propose parameters from def
-        proposalList = getUtility().getAllParamsFromDef(context.getLastCompleteNode());
-        if (proposalList != null) {
-            for (StyledString toDisplay : proposalList) {
-                String toEditor = toDisplay.getString().substring(0, toDisplay.getString().indexOf(":") -1);
-                ICompletionProposal proposal = createCompletionProposal(toEditor, toDisplay,
-                        imageHelper.getImage(Images.NAME_PARAMETER), 950, context.getPrefix(), context);
-                acceptor.accept(proposal);
-            }
-        }
-        
-        // propose all variables
-        proposalList = getUtility().getAllVarsInStmt(context.getLastCompleteNode());
-        if (proposalList != null) {
-            for (StyledString toDisplay : proposalList) {
-                String toEditor = toDisplay.getString().substring(0, toDisplay.getString().indexOf(":") -1);
-                ICompletionProposal proposal = createCompletionProposal(toEditor, toDisplay,
-                        imageHelper.getImage(Images.NAME_VARIABLEDECLARATION), 900, context.getPrefix(), context);
-                acceptor.accept(proposal);
-            }
-        }
-        // propose declared defs
-        proposalList = getUtility().getAllDefs(context.getLastCompleteNode());
-        if (proposalList != null) {
-            for (StyledString toDisplay : proposalList) {
-                String toEditor = toDisplay.getString().substring(0, toDisplay.getString().indexOf(":") -1) + ";";
-                ICompletionProposal proposal = createCompletionProposal(toEditor, toDisplay,
-                        imageHelper.getImage(Images.NAME_DEF), 850, context.getPrefix(), context);
-                acceptor.accept(proposal);
-            }
-        }
-        
-        // propose Alternative
-        ICompletionProposal proposal = createCompletionProposal("if(", new StyledString("Alternative"), 
-                imageHelper.getImage(Images.NAME_IF), 800, context.getPrefix(), context);
-        acceptor.accept(proposal);
-        
-        // propose switch
-        proposal = createCompletionProposal("switch() {}", new StyledString("Switch"), 
-                imageHelper.getImage(Images.NAME_SWITCH), 800, context.getPrefix(), context);
-        acceptor.accept(proposal);
-        
-        // propose loop
-        proposal = createCompletionProposal("for() {}", new StyledString("Loop"), 
-                imageHelper.getImage(Images.NAME_FOR), 800, context.getPrefix(), context);
-        acceptor.accept(proposal);
-        
-        // propose Content
-        proposal = createCompletionProposal("' '", new StyledString("Content"), 
-                imageHelper.getImage(Images.NAME_CONTENT), 800, context.getPrefix(), context);
-        acceptor.accept(proposal);
-        
-        // propose VariableDeclaration
-        List<String> allTypes = getUtility().getAllRegisteredTypes(context.getLastCompleteNode());
-        if (allTypes != null) {
-            StyledString toDisplay;
-            int priority = 700;
-            for (String s : allTypes) {
-                if ("Set(<ElementType> [ ,<ElementType>]*)".equals(s)) {
-                    toDisplay = new StyledString("Set");
-                    proposal = createCompletionProposal(s +" ", toDisplay,
-                            imageHelper.getImage(Images.NAME_VARIABLEDECLARATION), priority, context.getPrefix(), context);
-                    acceptor.accept(proposal);
-                } else if ("Sequence(<ElementType>)".equals(s)) {
-                    toDisplay = new StyledString("Sequence");
-                    proposal = createCompletionProposal(s +" ", toDisplay,
-                            imageHelper.getImage(Images.NAME_VARIABLEDECLARATION), priority, context.getPrefix(), context);
-                    acceptor.accept(proposal);
-                } else if("Map(<ElementType> [ ,<ElementType>]*)".equals(s)) {
-                    toDisplay = new StyledString("Map");
-                    proposal = createCompletionProposal(s +" ", toDisplay,
-                            imageHelper.getImage(Images.NAME_VARIABLEDECLARATION), priority, context.getPrefix(), context);
-                    acceptor.accept(proposal);
-                } else {
-                    proposal = createCompletionProposal(s +" ", new StyledString(s),
-                            imageHelper.getImage(Images.NAME_VARIABLEDECLARATION), priority, context.getPrefix(), context);
-                    acceptor.accept(proposal);
-                }
+    public void completeStmtBlock_Stmts(EObject model, Assignment assignment, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        INode scope = NodeModelUtils.getNode(model);
+        proposeNamedElements(getUtility().getAllParamsFromTemplate(scope), Images.NAME_PARAMLIST, 1000, "",
+            context, acceptor);
+        proposeNamedElements(getUtility().getAllParamsFromDef(scope), Images.NAME_PARAMETER, 950, "",
+            context, acceptor);
+        proposeNamedElements(getUtility().getAllVarsInStmt(scope, context.getOffset()), Images.NAME_VARIABLEDECLARATION,
+            900, "", context, acceptor);
+        proposeNamedElements(getUtility().getAllDefs(scope), Images.NAME_DEF, 850, ";", context, acceptor);
+        proposeStatement("if(", "Alternative", Images.NAME_IF, context, acceptor);
+        proposeStatement("switch() {}", "Switch", Images.NAME_SWITCH, context, acceptor);
+        proposeStatement("for() {}", "Loop", Images.NAME_FOR, context, acceptor);
+        proposeStatement("' '", "Content", Images.NAME_CONTENT, context, acceptor);
+        proposeDeclarationTypes(scope, context, acceptor);
+    }
+
+    /**
+     * Proposes names displayed with their types.
+     *
+     * @param elements the formatted names and types
+     * @param image the image to show
+     * @param priority the proposal priority
+     * @param suffix text to insert after the name
+     * @param context the completion context
+     * @param acceptor the proposal acceptor
+     */
+    private void proposeNamedElements(List<StyledString> elements, String image, int priority, String suffix,
+        ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+        if (elements != null) {
+            for (StyledString display : elements) {
+                String name = display.getString().substring(0, display.getString().lastIndexOf(" : "));
+                acceptor.accept(createCompletionProposal(name + suffix, display, imageHelper.getImage(image),
+                    priority, context.getPrefix(), context));
             }
         }
     }
-    
+
+    /**
+     * Proposes a statement starter.
+     *
+     * @param text the text to insert
+     * @param label the proposal label
+     * @param image the image to show
+     * @param context the completion context
+     * @param acceptor the proposal acceptor
+     */
+    private void proposeStatement(String text, String label, String image, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        acceptor.accept(createCompletionProposal(text, new StyledString(label), imageHelper.getImage(image), 800,
+            context.getPrefix(), context));
+    }
+
+    /**
+     * Proposes the available types at the beginning of a declaration.
+     *
+     * @param scope the current statement block
+     * @param context the completion context
+     * @param acceptor the proposal acceptor
+     */
+    private void proposeDeclarationTypes(INode scope, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        for (String type : getUtility().getAllRegisteredTypes(scope)) {
+            String label = type;
+            if ("Set(<ElementType> [ ,<ElementType>]*)".equals(type)) {
+                label = "Set";
+            } else if ("Sequence(<ElementType>)".equals(type)) {
+                label = "Sequence";
+            } else if ("Map(<ElementType> [ ,<ElementType>]*)".equals(type)) {
+                label = "Map";
+            }
+            acceptor.accept(createCompletionProposal(type + " ", new StyledString(label),
+                imageHelper.getImage(Images.NAME_VARIABLEDECLARATION), 700, context.getPrefix(), context));
+        }
+    }
+
     @Override
     public void completeAlternative_Expr(EObject model, Assignment assignment, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
         List<String> typeList = new ArrayList<String>();

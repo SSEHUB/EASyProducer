@@ -7,6 +7,7 @@ import org.junit.runner.RunWith;
 import org.junit.runners.Suite;
 
 import net.ssehub.easy.dslCore.ui.BuilderTest;
+import net.ssehub.easy.dslCore.ui.ContentAssistTest;
 import net.ssehub.easy.producer.eclipse.mgmt.MemberControllerTest;
 import net.ssehub.easy.producer.eclipse.mgmt.ResourcesMgmtTest;
 import net.ssehub.easy.producer.eclipse.persistency.eclipse.EASyNature;
@@ -26,7 +27,8 @@ import net.ssehub.easy.producer.eclipse.persistency.project_creation.EASyProject
     ResourcesMgmtTest.class, // does not run due to xtext/maven dependency problems
     EASyProjectCreatorFactoryTest.class, // does not run due to xtext/maven dependency problems
     MemberControllerTest.class,
-    BuilderTest.class })
+    BuilderTest.class,
+    ContentAssistTest.class })
 public class AllTests {
 
     

@@ -10,6 +10,7 @@ import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.jface.viewers.StyledString;
 import org.eclipse.xtext.nodemodel.INode;
+import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 
 import de.uni_hildesheim.sse.vil.expressions.expressionDsl.Parameter;
 import de.uni_hildesheim.sse.vil.expressions.expressionDsl.VariableDeclaration;
@@ -20,7 +21,6 @@ import de.uni_hildesheim.sse.vil.templatelang.templateLang.Stmt;
 import de.uni_hildesheim.sse.vil.templatelang.templateLang.StmtBlock;
 import de.uni_hildesheim.sse.vil.templatelang.templateLang.VilDef;
 import de.uni_hildesheim.sse.vil.templatelang.templateLang.impl.LanguageUnitImpl;
-import de.uni_hildesheim.sse.vil.templatelang.templateLang.impl.StmtBlockImpl;
 import de.uni_hildesheim.sse.vil.templatelang.templateLang.impl.VilDefImpl;
 
 /**
@@ -50,9 +50,20 @@ public class TemplateLangProposalProviderUtility extends ExpressionDslProposalPr
      * Maybe <b>null</b>, if no variables were found.
      */
     public List<StyledString> getAllVarsInStmt(INode node) {
+        return getAllVarsInStmt(node, Integer.MAX_VALUE);
+    }
+
+    /**
+     * Collects variables visible in the enclosing statement scopes before the caret.
+     *
+     * @param node the node in the innermost scope
+     * @param offset the caret offset
+     * @return the variable proposals, or {@code null} if there are none
+     */
+    public List<StyledString> getAllVarsInStmt(INode node, int offset) {
         List<StyledString> result = null;
         if (node != null) {
-            List<VariableDeclaration> varList = getVarsInStmt(node);
+            List<VariableDeclaration> varList = getVarsInStmt(node, offset);
             if (varList != null) {
                 result = new ArrayList<StyledString>();
                 for (VariableDeclaration var : varList) {
@@ -262,7 +273,7 @@ public class TemplateLangProposalProviderUtility extends ExpressionDslProposalPr
     private List<VariableDeclaration> getVarsInStmtWithType(INode node, List<String> typeList) {
         List<VariableDeclaration> result = null;
         if (node != null) {
-            List<VariableDeclaration> allVarList = getVarsInStmt(node);
+            List<VariableDeclaration> allVarList = getVarsInStmt(node, node.getEndOffset());
             if (allVarList != null && !allVarList.isEmpty()) {
                 result = new ArrayList<VariableDeclaration>();
                 for (String typeStr : typeList) {
@@ -305,38 +316,27 @@ public class TemplateLangProposalProviderUtility extends ExpressionDslProposalPr
     /**
      * Returns a list with all VariableDeclaration inside of a statement and all from tiers above.
      * @param node the last complete node, when the content-assist is used.
+     * @param offset the position before which declarations are visible
      * @return a list with all VariableDeclarations. Maybe <b>null</b>, if no variables were found.
      */
-    private List<VariableDeclaration> getVarsInStmt(INode node) {
-        List<VariableDeclaration> result = null;
-        if (node != null) {
-            if (node.getSemanticElement() instanceof StmtBlockImpl) {
-                StmtBlockImpl stmtBlock = (StmtBlockImpl) node.getSemanticElement();
-                EList<Stmt> stmtList = stmtBlock.getStmts();
-                if (stmtList != null && !stmtList.isEmpty()) {
-                    result = new ArrayList<VariableDeclaration>();
-                    for (Stmt stmt : stmtList) {
-                        VariableDeclaration varDecl = stmt.getVar();
-                        if (varDecl != null) {
-                            result.add(varDecl);
-                        }
+    private List<VariableDeclaration> getVarsInStmt(INode node, int offset) {
+        List<VariableDeclaration> variables = new ArrayList<>();
+        Set<String> names = new LinkedHashSet<>();
+        EObject element = NodeModelUtils.findActualSemanticObjectFor(node);
+        while (element != null) {
+            if (element instanceof StmtBlock block) {
+                for (Stmt stmt : block.getStmts()) {
+                    VariableDeclaration variable = stmt.getVar();
+                    INode declaration = variable == null ? null : NodeModelUtils.getNode(variable);
+                    if (declaration != null && declaration.getEndOffset() <= offset
+                        && variable.getName() != null && names.add(variable.getName())) {
+                        variables.add(variable);
                     }
-                    INode parentNode = node.getParent();
-                    if (parentNode != null) {
-                        List<VariableDeclaration> upperList = getVarsInStmt(parentNode);
-                        if (upperList != null) {
-                            result.addAll(getVarsInStmt(parentNode));     
-                        }
-                    }
-                }
-            } else {
-                INode parentnode = node.getParent();
-                if (parentnode != null) {
-                    result = getVarsInStmt(parentnode);
                 }
             }
-        }     
-        return result;
+            element = element.eContainer();
+        }
+        return variables.isEmpty() ? null : variables;
     }
     
     /**

@@ -5,7 +5,7 @@ package de.uni_hildesheim.sse.vil.templatelang.ui;
 
 import org.eclipse.ui.plugin.AbstractUIPlugin;
 import org.eclipse.xtext.ui.editor.IXtextEditorCallback;
-import org.eclipse.xtext.ui.editor.contentassist.IContentProposalProvider;
+import org.eclipse.xtext.ui.editor.contentassist.ContentAssistContext;
 import org.eclipse.xtext.ui.editor.hyperlinking.IHyperlinkHelper;
 import org.eclipse.xtext.ui.editor.syntaxcoloring.IHighlightingConfiguration;
 import org.eclipse.xtext.ui.resource.IResourceUIServiceProvider;
@@ -14,6 +14,7 @@ import org.eclipse.xtext.ide.editor.syntaxcoloring.ISemanticHighlightingCalculat
 
 import de.uni_hildesheim.sse.vil.expressions.ui.highlighting.VilHighlightingCalculator;
 import de.uni_hildesheim.sse.vil.expressions.ui.highlighting.VilHighlightingConfiguration;
+import de.uni_hildesheim.sse.vil.templatelang.ui.contentassist.TemplateLangContentAssistContextFactory;
 import de.uni_hildesheim.sse.vil.templatelang.ui.hyperlinking.VtlHyperlinkHelper;
 import net.ssehub.easy.dslCore.ui.BuilderParticipant;
 import net.ssehub.easy.dslCore.ui.EasyUiResourceServiceProvider;
@@ -28,10 +29,9 @@ public class TemplateLangUiModule extends de.uni_hildesheim.sse.vil.templatelang
 		super(plugin);
 	}
 
-	// disable content proposal provider as it hangs in internal parser
-	@Override
-    public Class<? extends IContentProposalProvider> bindIContentProposalProvider() {
-        return null;
+    @Override
+    public Class<? extends ContentAssistContext.Factory> bindContentAssistContext$Factory() {
+        return TemplateLangContentAssistContextFactory.class;
     }
 
     /**
