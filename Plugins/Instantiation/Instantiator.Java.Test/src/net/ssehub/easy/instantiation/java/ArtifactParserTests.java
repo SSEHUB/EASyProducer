@@ -164,6 +164,18 @@ public class ArtifactParserTests extends AbstractExecutionTest<Script> {
     }
 
     /**
+     * Disables a parameter in a method without Javadoc tags.
+     *
+     * @throws VilException if parsing fails
+     */
+    @Test
+    public void testMethodDisableWithoutJavadocTags() throws VilException {
+        JavaCodeMethod method = JavaCodeMethod.create("/** Says hello. */"
+            + " public void sayHello(@VTL(enabled=false) String name) {}");
+        Assert.assertTrue(method.toCode().contains("public void sayHello()"));
+    }
+
+    /**
      * Method with exception and comments for JavaDoc.
      * 
      * @throws IOException shall not occur

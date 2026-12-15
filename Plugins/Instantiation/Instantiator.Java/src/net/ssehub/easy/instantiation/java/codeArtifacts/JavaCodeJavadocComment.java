@@ -268,8 +268,16 @@ public class JavaCodeJavadocComment implements IJavaCodeElement {
         return addTaggedPart(Tag.PARAM, name, comment);
     }
     
+    /**
+     * Removes the Javadoc tag for a parameter, if present.
+     *
+     * @param name the name of the parameter
+     * @return <b>this</b>
+     */
     public JavaCodeJavadocComment deleteParameterComment(String name) {
-        taggedParts.removeIf(t -> t.tag == Tag.PARAM && t.name.equals(name));
+        if (null != taggedParts) {
+            taggedParts.removeIf(t -> t.tag == Tag.PARAM && t.name.equals(name));
+        }
         return this;
     }
 
