@@ -335,7 +335,7 @@ Germany">
     name="Easy-Producer builder" 
     point="org.eclipse.core.resources.builders"> 
       <builder hasNature="true"> 
-         <run class="net.ssehub.easy.dslCore.ui.Builder"/>
+         <run class="net.ssehub.easy.producer.ui.internal.EasyProjectBuilder"/>
       </builder> 
    </extension>     
 

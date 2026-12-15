@@ -35,6 +35,7 @@ import org.eclipse.xtext.ui.validation.MarkerTypeProvider;
 import org.junit.Assert;
 import org.junit.Assume;
 import org.junit.Test;
+import org.osgi.framework.FrameworkUtil;
 
 import de.uni_hildesheim.sse.BuildLangModelUtility;
 import de.uni_hildesheim.sse.ModelUtility;
@@ -67,7 +68,6 @@ public class BuilderTest {
     @Test
     public void testValidationMarkersAndBuildScope() throws Exception {
         Assume.assumeTrue(Builder.ENABLED);
-        Platform.getBundle("net.ssehub.easy.producer.ui").start();
         checkBuilderNatureRegistration();
         IWorkspace workspace = ResourcesPlugin.getWorkspace();
         IWorkspaceDescription settings = workspace.getDescription();
@@ -196,8 +196,10 @@ public class BuilderTest {
 
     /**
      * Checks that Eclipse can associate the nature-owned builder with an unambiguous nature.
+     *
+     * @throws CoreException if Eclipse cannot instantiate the builder extension
      */
-    private static void checkBuilderNatureRegistration() {
+    private static void checkBuilderNatureRegistration() throws CoreException {
         IExtension[] extensions = Platform.getExtensionRegistry()
             .getExtensionPoint(ResourcesPlugin.PI_RESOURCES, ResourcesPlugin.PT_NATURES).getExtensions();
         int registrations = 0;
@@ -214,6 +216,13 @@ public class BuilderTest {
         }
         Assert.assertEquals("EASy nature registrations", 1, registrations);
         Assert.assertEquals("EASy nature declarations owning the builder", 1, builderOwners);
+
+        IExtension declaration = Platform.getExtensionRegistry()
+            .getExtension(ResourcesPlugin.PI_RESOURCES, ResourcesPlugin.PT_BUILDERS, Builder.BUILDER_ID);
+        Assert.assertNotNull(declaration);
+        Object builder = declaration.getConfigurationElements()[0].createExecutableExtension("run");
+        Assert.assertSame("Loading the builder must activate the bundle that supplies model paths",
+            Platform.getBundle("net.ssehub.easy.producer.ui"), FrameworkUtil.getBundle(builder.getClass()));
     }
     
     /**
@@ -224,7 +233,6 @@ public class BuilderTest {
     @Test
     public void testBuildUsesConfiguredPathsBeforeModelRegistration() throws Exception {
         Assume.assumeTrue(Builder.ENABLED);
-        Platform.getBundle("net.ssehub.easy.producer.ui").start();
         IWorkspace workspace = ResourcesPlugin.getWorkspace();
         IWorkspaceDescription settings = workspace.getDescription();
         boolean autoBuilding = settings.isAutoBuilding();
