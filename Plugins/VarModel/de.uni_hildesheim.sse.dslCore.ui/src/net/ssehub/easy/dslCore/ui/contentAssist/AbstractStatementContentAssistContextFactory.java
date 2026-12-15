@@ -42,16 +42,29 @@ public abstract class AbstractStatementContentAssistContextFactory implements Co
         }
         int start = identifierStart(text, offset);
         ContentAssistContext context = createStatementContext(viewer, resource, offset, start, text, parse);
-        if (context == null && start < offset && parse.hasSyntaxErrors()) {
-            // An unfinished identifier can make the runtime parser recover outside the inner block.
-            String withoutPrefix = text.substring(0, start) + " ".repeat(offset - start) + text.substring(offset);
-            IParseResult recovered = resource.getParser().parse(new StringReader(withoutPrefix));
-            context = createStatementContext(viewer, resource, offset, start, text, recovered);
+        if (context == null && parse.hasSyntaxErrors()) {
+            String recoveryText = getRecoveryText(text, start, offset);
+            if (recoveryText != null) {
+                IParseResult recovered = resource.getParser().parse(new StringReader(recoveryText));
+                context = createStatementContext(viewer, resource, offset, start, text, recovered);
+            }
         }
         if (context == null) {
             return createFallbackContexts(viewer, offset, resource);
         }
         return new ContentAssistContext[] {context};
+    }
+
+    /**
+     * Supplies temporary parser input while retaining offsets before the prefix.
+     *
+     * @param text the editor text
+     * @param start the start of the identifier prefix
+     * @param offset the caret offset
+     * @return the text to parse for recovery, or {@code null} if recovery is inapplicable
+     */
+    protected String getRecoveryText(String text, int start, int offset) {
+        return start < offset ? text.substring(0, start) + " ".repeat(offset - start) + text.substring(offset) : null;
     }
 
     /**
