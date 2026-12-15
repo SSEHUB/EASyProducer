@@ -63,7 +63,7 @@ import static net.ssehub.easy.dslCore.validation.ValidationUtils.isInPath;
 @SuppressWarnings("restriction")
 public class Builder extends IncrementalProjectBuilder {
 
-    public static final boolean ENABLED = false; // disable for now, takes long, produces unneeded issues
+    public static final boolean ENABLED = true; // disable for now, takes long, produces unneeded issues
     public static final EASyLogger LOG = EASyLoggerFactory.INSTANCE.getLogger(Builder.class, BundleId.ID);
     public static final String BUILDER_ID = "de.uni_hildesheim.sse.EASy-Producer.Builder";
     public static final String VALIDATION_MARKER = Activator.PLUGIN_ID + ".validation";
@@ -93,6 +93,7 @@ public class Builder extends IncrementalProjectBuilder {
         } catch (CoreException e) {
             ILog.get().info("Cannot load persistent property for " + key + ":" + e.getMessage());
         }
+        LOG.info("EASy-Builder " + key + "=" + enabled);
         return enabled;
     }
 
