@@ -15,10 +15,12 @@ import org.eclipse.jface.text.ITextViewer;
 import org.eclipse.jface.text.TextSelection;
 import org.eclipse.jface.text.contentassist.ICompletionProposal;
 import org.eclipse.jface.viewers.ISelectionProvider;
+import org.eclipse.jface.viewers.LabelProvider;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.xtext.resource.IResourceFactory;
 import org.eclipse.xtext.resource.XtextResource;
 import org.eclipse.xtext.ui.IImageHelper;
+import org.eclipse.xtext.ui.editor.contentassist.AbstractContentProposalProvider;
 import org.eclipse.xtext.ui.editor.contentassist.ContentAssistContext;
 import org.eclipse.xtext.ui.editor.contentassist.ICompletionProposalAcceptor;
 import org.eclipse.xtext.ui.editor.contentassist.IContentProposalProvider;
@@ -273,6 +275,7 @@ public class ContentAssistTest {
         List<String> proposals = getVilProposals(document, text.indexOf('|')).stream()
             .map(ICompletionProposal::getDisplayString).toList();
         Assert.assertTrue(proposals.toString(), proposals.contains("main"));
+        Assert.assertTrue(proposals.toString(), proposals.contains("compound"));
     }
 
     /**
@@ -416,6 +419,10 @@ public class ContentAssistTest {
      * @throws IllegalAccessException if a helper cannot be replaced
      */
     private static void replaceImageHelpers(IContentProposalProvider provider) throws IllegalAccessException {
+        // Xtext requests keyword icons through the label provider, bypassing IImageHelper.
+        if (provider instanceof AbstractContentProposalProvider proposals) {
+            proposals.setLabelProvider(new LabelProvider());
+        }
         Class<?> type = provider.getClass();
         while (type != null) {
             for (Field field : type.getDeclaredFields()) {
