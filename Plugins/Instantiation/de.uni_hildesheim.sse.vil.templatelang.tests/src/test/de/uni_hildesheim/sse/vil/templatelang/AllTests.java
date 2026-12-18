@@ -9,7 +9,8 @@ import org.junit.runners.Suite;
  * @author Holger Eichelberger
  */
 @RunWith(Suite.class)
-@Suite.SuiteClasses({BasicTests.class, ExecutionTests.class, XmlExecutionTests.class })
+@Suite.SuiteClasses({BasicTests.class, ExecutionTests.class, XmlExecutionTests.class,
+    VilBuildLanguageProposalProviderTest.class})
 public class AllTests {
 
 }
