@@ -149,8 +149,8 @@ public abstract class AbstractModelTranslator<M extends Script, L extends Langua
     
     /**
      * Processes the contents of a language unit and stores the results in <code>result</code>.
-     * Calls {@link #processAdditionalContents(LanguageUnit, Script)} if the contents is processable.
      * 
+     * Calls {@link #processAdditionalContents(LanguageUnit, List, Script)} if the contents is processable.
      * @param script the script language unit to be processed
      * @param result the result instance to be modified
      * @throws TranslatorException in case that processing fails
@@ -170,7 +170,7 @@ public abstract class AbstractModelTranslator<M extends Script, L extends Langua
     /**
      * Processes the global script variable declarations.
      * 
-     * @param script the script language unit to be processed
+     * @param elts the elements to process
      * @param result the result instance to be modified
      */
     protected void processGlobalVariableDeclarations(List<EObject> elts, M result) {
@@ -214,7 +214,7 @@ public abstract class AbstractModelTranslator<M extends Script, L extends Langua
      * Extension point for {@link #processContents(LanguageUnit, Script)}.
      * 
      * @param unit the language unit to process
-     * @param script the script language unit to be processed
+     * @param elements the language elements to be processed
      * @param result the result instance to be modified
      * @throws TranslatorException in case that processing fails
      */
@@ -273,7 +273,6 @@ public abstract class AbstractModelTranslator<M extends Script, L extends Langua
      * 
      * @param project the project created
      * @param cause the causing ECore element
-     * @throws TranslatorException in case that a problem occurred
      */
     protected void checkConstants(Script project, L cause) {
         if (0 == project.getPropertiesCount()) {
@@ -353,7 +352,7 @@ public abstract class AbstractModelTranslator<M extends Script, L extends Langua
          * @param parent the parent script
          * @return the actual rule information object linking ECore and build language instances
          * @throws TranslatorException in case that the translation fails due to semantic reasons
-         * @see #processRuleBody(RuleInfo)
+         * @see #processRuleBody(RuleInfo, Script)
          */
         protected RuleInfo<D, R> processRule(D ruleDecl, M parent) throws TranslatorException {
             RuleInfo<D, R> result;
@@ -444,11 +443,10 @@ public abstract class AbstractModelTranslator<M extends Script, L extends Langua
         /**
          * Processes optional rule pre/postconditions.
          * 
-         * @param ruleDecl the ECore rule object
-         * @param parent the parent script
-         * @return the actual rule information object linking ECore and build language instances
+         * @param descriptor the rule descriptor
+         * @param cond the rule conditions
          * @throws TranslatorException in case that the translation fails due to semantic reasons
-         * @see #processRuleBody(RuleInfo)
+         * @see #processRuleBody(RuleInfo, Script)
          */
         private void processRuleConditions(RuleDescriptor descriptor, RuleConditions cond) throws TranslatorException {
             if (null != cond) {

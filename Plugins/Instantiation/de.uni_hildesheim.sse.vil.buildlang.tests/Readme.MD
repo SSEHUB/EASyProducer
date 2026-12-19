@@ -1,0 +1,1 @@
+Requires ``--add-opens=java.xml/com.sun.org.apache.xerces.internal.dom=ALL-UNNAMED`` for attribute-sequence preserving VIL/VTL operations.

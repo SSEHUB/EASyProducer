@@ -265,6 +265,7 @@ public class BuilderTest {
                 <?xml version="1.0" encoding="UTF-8"?>
                 <configuration>
                     <path kind="IVML" value="src/main/easy/" />
+                    <path kind="VIL" value="src/main/easy/" />
                     <path kind="VTL" value="src/main/easy/" />
                 </configuration>
                 """);
@@ -315,6 +316,7 @@ public class BuilderTest {
             Assert.assertEquals(1, markers.length);
             checkEditorAnnotation(ivml, markers[0]);
             Assert.assertEquals(0, vtl.findMarkers(Builder.VALIDATION_MARKER, false, IResource.DEPTH_ZERO).length);
+            checkDependencyRecovery(project, models, ivml, vtl);
         } finally {
             if (project.exists()) {
                 net.ssehub.easy.producer.eclipse.persistency.eclipse.PersistenceUtils.closeProject(project);
@@ -328,6 +330,88 @@ public class BuilderTest {
 
     // checkstyle: resume method length check
     // checkstyle: resume exception type check
+
+    /**
+     * Checks that one broken shared template blocks only its clients until it is repaired.
+     *
+     * @param project the configured project
+     * @param models the configured model folder
+     * @param ivml the currently invalid variability model
+     * @param unrelated a template with an independent error
+     * @throws CoreException if workspace operations fail
+     */
+    private static void checkDependencyRecovery(IProject project, IFolder models, IFile ivml, IFile unrelated)
+        throws CoreException {
+        IFile shared = models.getFile("ZShared.vtl");
+        IFile middle = models.getFile("Middle.vtl");
+        IFile client = models.getFile("AClient.vtl");
+        IFile script = models.getFile("Client.vil");
+        String broken = "template ZShared() { def shared() { 'value: $undefinedProbe ' missingOperation(); } }";
+        write(shared, broken);
+        write(middle, "import ZShared; template Middle(Configuration config, FileArtifact target) { "
+            + "def middle() { shared(); } }");
+        write(client, "import Middle; template AClient() { def main() { middle(); localError(); } }");
+        write(script, "import Middle; vilScript Client() { main() = : { scriptError(); } }");
+        write(ivml, VALID_IVML);
+        project.build(IncrementalProjectBuilder.INCREMENTAL_BUILD, null);
+        checkSharedDiagnostics(shared);
+        checkSingleError(unrelated, "NoSuchArtifact");
+        Assert.assertEquals(0, markers(middle).length);
+        Assert.assertEquals(0, markers(client).length);
+        Assert.assertEquals(0, markers(script).length);
+
+        // Editing only a client must respect errors on dependencies outside this delta.
+        write(client, "import Middle; template AClient() { def main() { middle(); otherError(); } }");
+        project.build(IncrementalProjectBuilder.INCREMENTAL_BUILD, null);
+        Assert.assertEquals(0, markers(client).length);
+        checkSharedDiagnostics(shared);
+
+        write(shared, "template ZShared() { def shared() { 'ok' } }");
+        project.build(IncrementalProjectBuilder.INCREMENTAL_BUILD, null);
+        Assert.assertEquals(0, markers(shared).length);
+        Assert.assertEquals(0, markers(middle).length);
+        checkSingleError(client, "otherError");
+        checkSingleError(script, "scriptError");
+
+        write(shared, "template ZShared() { def shared() { missingOperation(); } }");
+        project.build(IncrementalProjectBuilder.INCREMENTAL_BUILD, null);
+        checkSingleError(shared, "missingOperation");
+        Assert.assertEquals(0, markers(client).length);
+        Assert.assertEquals(0, markers(script).length);
+        checkSingleError(unrelated, "NoSuchArtifact");
+    }
+
+    private static void checkSharedDiagnostics(IFile file) throws CoreException {
+        IMarker[] issues = markers(file);
+        Assert.assertEquals(2, issues.length);
+        boolean warning = false;
+        boolean error = false;
+        for (IMarker issue : issues) {
+            String message = issue.getAttribute(IMarker.MESSAGE, "");
+            if (message.contains("undefinedProbe")) {
+                warning = true;
+                Assert.assertEquals(message, IMarker.SEVERITY_WARNING, issue.getAttribute(IMarker.SEVERITY, -1));
+            } else {
+                error = true;
+                Assert.assertTrue(message, message.contains("missingOperation"));
+                Assert.assertEquals(message, IMarker.SEVERITY_ERROR, issue.getAttribute(IMarker.SEVERITY, -1));
+            }
+        }
+        Assert.assertTrue(warning && error);
+    }
+
+    private static IMarker[] markers(IFile file) throws CoreException {
+        return file.findMarkers(Builder.VALIDATION_MARKER, false, IResource.DEPTH_ZERO);
+    }
+
+    private static void checkSingleError(IFile file, String text) throws CoreException {
+        IMarker[] errors = markers(file);
+        Assert.assertEquals(file.getName() + java.util.Arrays.stream(errors)
+            .map(marker -> marker.getAttribute(IMarker.MESSAGE, "")).toList(), 1, errors.length);
+        Assert.assertEquals(IMarker.SEVERITY_ERROR, errors[0].getAttribute(IMarker.SEVERITY, -1));
+        String message = errors[0].getAttribute(IMarker.MESSAGE, "");
+        Assert.assertTrue(message, message.contains(text));
+    }
 
     /**
      * Checks that a marker covers the expected characters on the given line.

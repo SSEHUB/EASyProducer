@@ -14,8 +14,9 @@ import org.eclipse.xtext.parser.IParseResult;
 
 import de.uni_hildesheim.sse.buildLanguageTranslation.ExpressionTranslator;
 import de.uni_hildesheim.sse.buildLanguageTranslation.ModelTranslator;
-import de.uni_hildesheim.sse.vil.expressions.expressionDsl.Import;
 import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.ImplementationUnit;
+import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.LanguageUnit;
+import de.uni_hildesheim.sse.vil.expressions.expressionDsl.Import;
 import net.ssehub.easy.basics.logger.EASyLoggerFactory;
 import net.ssehub.easy.basics.messages.Status;
 import net.ssehub.easy.basics.modelManagement.IModelLoader;
@@ -80,7 +81,8 @@ public class BuildLangModelUtility extends net.ssehub.easy.dslCore.ModelUtility<
         if (getResourceInitializer().forEclipse()) {
             setInjector(createInjector(new de.uni_hildesheim.sse.vil.buildlang.VilBuildLanguageRuntimeModule()));
         } else {
-            setInjector(new de.uni_hildesheim.sse.vil.buildlang.VilBuildLanguageStandaloneSetup().createInjectorAndDoEMFRegistration());
+            setInjector(new de.uni_hildesheim.sse.vil.buildlang.VilBuildLanguageStandaloneSetup()
+                .createInjectorAndDoEMFRegistration());
         }
     }
 
@@ -138,8 +140,8 @@ public class BuildLangModelUtility extends net.ssehub.easy.dslCore.ModelUtility<
      * Parses <code>text</code> into an expression.
      * 
      * @param text the text to be parsed
-     * @param environment the runtime environment for resolving variables
-     * @param an optional buffer to collect warnings
+     * @param resolver the resolver for variables
+     * @param warnings an optional buffer to collect warnings
      * @return the resulting expression
      * @throws VilException in case that parsing fails
      */
@@ -196,7 +198,7 @@ public class BuildLangModelUtility extends net.ssehub.easy.dslCore.ModelUtility<
     }
 
     /**
-     * Parses an <code>uri</code> to obtain a {@link VariabilityUnit}. Cuts the first {@code rules} if
+     * Parses an <code>uri</code> to obtain an {@link ImplementationUnit}. Cuts the first {@code rules} if
      * given, else parses the entire text.
      * 
      * @param uri the URI to read
@@ -206,7 +208,8 @@ public class BuildLangModelUtility extends net.ssehub.easy.dslCore.ModelUtility<
      * @throws IOException in case of any I/O and parsing problems
      * @see #cutLeadin(InputStream, Rule...)
      */
-    public ImplementationUnit parseImplementationUnit(URI uri, MessageReceiver receiver, Rule... rules) throws IOException {
+    public ImplementationUnit parseImplementationUnit(URI uri, MessageReceiver receiver, Rule... rules)
+        throws IOException {
         return parse(uri, receiver, "ImplementationUnit", ImplementationUnit.class, rules);
     }
     
@@ -221,20 +224,23 @@ public class BuildLangModelUtility extends net.ssehub.easy.dslCore.ModelUtility<
      */
     public List<ModelInfo<Script>> obtainInfo(URI uri) throws IOException {
         ImplementationUnit root = parseImplementationUnit(uri, null, LEADIN_RULES);
-        List<ModelInfo<Script>> result = new ArrayList<ModelInfo<Script>>();
-        if (null != root) {
-            for (de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.LanguageUnit script : root.getScripts()) {
-                Version version = ModelTranslator.convert(script.getVersion());
-                ArrayList<ModelImport<Script>> imports = new ArrayList<ModelImport<Script>>();
-                for (Import imp : script.getImports()) {
-                    String name = imp.getName();
-                    imports.add(new ModelImport<Script>(name, false, null));
+        List<ModelInfo<Script>> result = new ArrayList<>();
+        if (root != null && !root.getScripts().isEmpty()) {
+            // VIL declares imports once per implementation unit. The inherited imports on each script stay empty.
+            List<String> importNames = new ArrayList<>();
+            for (Import imp : root.getImports()) {
+                importNames.add(imp.getName() + (imp.getWildcard() == null ? "" : ModelImport.WILDCARD_POSTFIX));
+            }
+            try {
+                java.net.URI location = toNetUri(uri);
+                for (LanguageUnit script : root.getScripts()) {
+                    Version version = ModelTranslator.convert(script.getVersion());
+                    // Each script resolves its own mutable imports.
+                    List<ModelImport<Script>> imports = importNames.stream().map(ModelImport<Script>::new).toList();
+                    result.add(new ModelInfo<>(script.getName(), version, this, location, imports));
                 }
-                try {
-                    result.add(new ModelInfo<Script>(script.getName(), version, this, toNetUri(uri), imports));
-                } catch (URISyntaxException e) {
-                    throw new IOException(e);
-                }
+            } catch (URISyntaxException e) {
+                throw new IOException(e);
             }
         }
         return result;

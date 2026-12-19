@@ -148,8 +148,8 @@ public class TemplateLangModelUtility extends net.ssehub.easy.dslCore.ModelUtili
      * Parses <code>text</code> into an expression.
      * 
      * @param text the text to be parsed
-     * @param environment the runtime environment for resolving variables
-     * @param an optional buffer to collect warnings
+     * @param resolver the resolver for variables
+     * @param warnings an optional buffer to collect warnings
      * @return the resulting expression
      * @throws VilException in case that parsing fails
      */
@@ -161,8 +161,8 @@ public class TemplateLangModelUtility extends net.ssehub.easy.dslCore.ModelUtili
      * Parses <code>text</code> into an expression.
      * 
      * @param text the text to be parsed
-     * @param environment the runtime environment for resolving variables
-     * @param an optional buffer to collect warnings
+     * @param resolver the resolver for variables
+     * @param warnings an optional buffer to collect warnings
      * @param adapter optional message adapter (may be <b>null</b> for default)
      * @return the resulting expression
      * @throws VilException in case that parsing fails
@@ -256,7 +256,7 @@ public class TemplateLangModelUtility extends net.ssehub.easy.dslCore.ModelUtili
             Version version = ModelTranslator.convert(template.getVersion());
             ArrayList<ModelImport<Template>> imports = new ArrayList<ModelImport<Template>>();
             for (Import imp : template.getImports()) {
-                String name = imp.getName();
+                String name = imp.getName() + (imp.getWildcard() == null ? "" : ModelImport.WILDCARD_POSTFIX);
                 imports.add(new ModelImport<Template>(name, false, null));
             }
             try {

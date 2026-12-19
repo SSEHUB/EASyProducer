@@ -349,7 +349,6 @@ public class ExpressionTranslator
      * @param block the block to be resolved
      * @param resolver a resolver instance for resolving variables etc.
      * @return the resolved elements
-     * @throws TranslatorException in case that the translation fails due to semantic reasons
      */
     public IRuleElement[] resolveBlock(RuleElementBlock block, Resolver resolver) {
         IRuleElement[] result = null;
@@ -365,7 +364,6 @@ public class ExpressionTranslator
      * @param block the block to be resolved
      * @param resolver a resolver instance for resolving variables etc.
      * @return the resolved elements
-     * @throws TranslatorException in case that the translation fails due to semantic reasons
      */
     public IRuleElement[] resolveBlock(List<? extends RuleElement> block, Resolver resolver) {
         IRuleElement[] result = null;
