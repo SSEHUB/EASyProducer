@@ -11,8 +11,8 @@
 		  <li>VIL/VTL: Tested Maven instantiator update to version 3.10.0, but fails resolving artifacts.</li>
 		  <li>VIL/VTL: String can test isBlank, isEmpty, isURL, isURI and isAbsolute.</li>
 		  <li>Build/Tycho: Failing p2 Eclipse repo as archived cloned to SSE</li>
-          <li>Enabling secure XML parsing #89</li>
-          <li>IVML/VIL/VTL: EASy-Producer Eclipse builder fixed, again showing validation issues</li>
+          <li>Enabling secure XML parsing #89, now requiring <code>--add-opens=java.xml/com.sun.org.apache.xerces.internal.dom=ALL-UNNAMED</code> for attribute-sequence-preserving XML processing</li>
+          <li>IVML/VIL/VTL: EASy-Producer Eclipse builder fixed, re-enabling validation markers</li>
           <li>VIL/VTL: Initial fix of content assist</li>
         </ul>
     </li>
