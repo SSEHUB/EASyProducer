@@ -7,7 +7,7 @@ Bundle-SymbolicName: de.uni_hildesheim.sse.vil.templatelang.tests; singleton:=tr
 Automatic-Module-Name: de.uni_hildesheim.sse.vil.templatelang.tests
 Bundle-ActivationPolicy: lazy
 Require-Bundle: de.uni_hildesheim.sse.vil.templatelang,
- de.uni_hildesheim.sse.vil.buildlang.ui,
+ de.uni_hildesheim.sse.vil.buildlang,
  org.eclipse.core.runtime,
  org.junit;bundle-version="4.8.2",
  org.eclipse.xtext.junit4,
