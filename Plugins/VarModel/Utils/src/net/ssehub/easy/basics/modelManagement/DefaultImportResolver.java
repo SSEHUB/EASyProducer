@@ -580,22 +580,21 @@ public class DefaultImportResolver<M extends IModel> extends ImportResolver<M> {
             if (null == result || repository.isOutdated(toLoad)) { 
                 List<IMessage> messages = new ArrayList<IMessage>();
                 result = repository.load(toLoad, this, messages);
-                if (!messages.isEmpty()) {
-                    boolean isError = false;
-                    StringBuilder tmp = new StringBuilder();
-                    for (int m = 0, n = messages.size(); m < n; m++) {
-                        IMessage msg = messages.get(m);
-                        isError |= Status.ERROR == msg.getStatus();
-                        if (tmp.length() > 0) {
-                            tmp.append(", ");
+                StringBuilder errors = new StringBuilder();
+                for (IMessage message : messages) {
+                    if (message.getStatus() == Status.ERROR) {
+                        if (errors.length() > 0) {
+                            errors.append(", ");
                         }
-                        tmp.append(msg.getDescription());
-                    }
-                    if (isError) {
-                        throw new ModelManagementException(tmp.toString(), ModelManagementException.MODEL_LOAD_FAILURE);
+                        errors.append(message.getDescription());
+                    } else if (message.getStatus() == Status.WARNING) {
+                        EASyLoggerFactory.INSTANCE.getLogger(getClass(), Bundle.ID).warn(message.getDescription());
                     } else {
-                        EASyLoggerFactory.INSTANCE.getLogger(getClass(), Bundle.ID).info(tmp.toString());
+                        EASyLoggerFactory.INSTANCE.getLogger(getClass(), Bundle.ID).info(message.getDescription());
                     }
+                }
+                if (errors.length() > 0) {
+                    throw new ModelManagementException(errors.toString(), ModelManagementException.MODEL_LOAD_FAILURE);
                 }
             }
         }

@@ -25,6 +25,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.StringJoiner;
 
 import net.ssehub.easy.basics.internal.Bundle;
 import net.ssehub.easy.basics.io.FileUtils;
@@ -1002,15 +1003,11 @@ public abstract class ModelManagement <M extends IModel> {
                 }
                 if (messages.size() > 0) {
                     int errorCount = 0;
-                    StringBuilder builder = new StringBuilder();
+                    StringJoiner builder = new StringJoiner("\n");
                     for (int m = 0; m < messages.size(); m++) {
                         IMessage message = messages.get(m);
-                        if (builder.length() > 0) {
-                            builder.append("\n");
-                        }
-                        builder.append(message.getDetailedDescription());
-                        if (Status.ERROR == message.getStatus() 
-                            || Status.UNSUPPORTED == message.getStatus()) {
+                        if (Status.ERROR == message.getStatus() || Status.UNSUPPORTED == message.getStatus()) {
+                            builder.add(message.getDetailedDescription());
                             errorCount++;
                         }
                     }

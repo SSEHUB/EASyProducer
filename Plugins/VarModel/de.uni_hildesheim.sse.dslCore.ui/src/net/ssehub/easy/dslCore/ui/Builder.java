@@ -19,8 +19,10 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 
 import org.eclipse.core.resources.IFile;
@@ -152,46 +154,75 @@ public class Builder extends IncrementalProjectBuilder {
             }
         }
 
+        if (!reload && changedFiles.isEmpty()) {
+            return;
+        }
+        boolean easy = ValidationUtils.getValidationMode() == ValidationMode.EASY_BUILDER;
+        int scope = fullBuild ? Integer.MAX_VALUE : languageScope;
+        Set<IFile> failed = easy && scope < IVML_ORDER ? failedModels(modelFiles) : new HashSet<>();
+        boolean ivmlErrors = failed.stream().anyMatch(file -> "ivml".equals(file.getFileExtension()));
+        BuildDependencies graph = new BuildDependencies();
+        List<IFile> files;
+        if (easy && !ivmlErrors) {
+            files = collectProjectFiles(Math.max(scope, VIL_ORDER), modelFiles, progress);
+            graph.scan(files, utilities, progress);
+            if (scope < VIL_ORDER) {
+                if (scope == VTL_ORDER) {
+                    changedFiles = files.stream().filter(f -> "vtl".equals(f.getFileExtension())).toList();
+                }
+                Set<IFile> affected = graph.affected(changedFiles);
+                files.removeIf(file -> !affected.contains(file));
+                reload |= files.size() > changedFiles.size();
+                scope = files.stream().anyMatch(f -> !"vtl".equals(f.getFileExtension())) ? VIL_ORDER : VTL_ORDER;
+            }
+        } else {
+            files = scope == CHANGED_FILES ? changedFiles : collectProjectFiles(scope, modelFiles, progress);
+        }
         if (reload && reloader != null) {
             progress.subTask("Reloading EASy models");
             progress.checkCanceled();
-            if (languageScope == VTL_ORDER) {
+            if (scope == VTL_ORDER) {
                 reloader.reloadTemplates(getProject());
             } else {
                 reloader.reload(getProject());
             }
         }
         progress.worked(1);
-
-        List<IFile> files = fullBuild || languageScope != CHANGED_FILES
-            ? collectProjectFiles(fullBuild ? Integer.MAX_VALUE : languageScope, modelFiles, progress) : changedFiles;
         files.sort(Comparator.comparingInt((IFile file) -> languageOrder(file.getFileExtension())).reversed());
-        SubMonitor validation = progress.split(1).setWorkRemaining(files.size());
-        boolean easyValidation = ValidationUtils.getValidationMode() == ValidationMode.EASY_BUILDER;
-        boolean ivmlErrors = easyValidation && !fullBuild && languageScope < IVML_ORDER;
-        ivmlErrors &= !files.isEmpty() && hasIvmlErrors(modelFiles);
-        for (IFile file : files) {
+        // Old errors on files being rebuilt must not block recovery of their clients.
+        failed.removeAll(files);
+        validateFiles(graph, files, utilities, failed, progress.split(1));
+    }
+
+    private void validateFiles(BuildDependencies graph, List<IFile> files, Map<String, ModelUtility<?, ?>> utilities,
+        Set<IFile> failed, SubMonitor validation) throws CoreException {
+        validation.setWorkRemaining(files.size());
+        boolean ivmlErrors = failed.stream().anyMatch(file -> "ivml".equals(file.getFileExtension()));
+        Set<IFile> blocked = graph.affected(failed);
+        for (IFile file : graph.ordered(files)) {
             String extension = file.getFileExtension();
             SubMonitor fileProgress = validation.split(1);
-            if (ivmlErrors && !"ivml".equals(extension)) {
-                // Translating VIL or VTL against an invalid variability model reports cascades of unknown types.
+            if (blocked.contains(file) || (ivmlErrors && !"ivml".equals(extension))) {
                 clearSemanticMarkers(file);
             } else {
                 validation.subTask("Validating " + file.getProjectRelativePath());
-                boolean hasErrors = updateMarkers(file, utilities.get(extension), fileProgress);
-                ivmlErrors |= "ivml".equals(extension) && hasErrors;
+                if (updateMarkers(file, utilities.get(extension), fileProgress)) {
+                    ivmlErrors |= "ivml".equals(extension);
+                    blocked.addAll(graph.affected(List.of(file)));
+                }
             }
         }
     }
 
-    private boolean hasIvmlErrors(Predicate<IFile> modelFiles) throws CoreException {
+    private Set<IFile> failedModels(Predicate<IFile> modelFiles) throws CoreException {
+        Set<IFile> failed = new HashSet<>();
         for (IMarker marker : getProject().findMarkers(VALIDATION_MARKER, false, IResource.DEPTH_INFINITE)) {
-            if (marker.getResource() instanceof IFile file && "ivml".equals(file.getFileExtension())
-                && modelFiles.test(file) && marker.getAttribute(IMarker.SEVERITY, -1) == IMarker.SEVERITY_ERROR) {
-                return true;
+            if (marker.getAttribute(IMarker.SEVERITY, -1) == IMarker.SEVERITY_ERROR
+                && marker.getResource() instanceof IFile file && modelFiles.test(file)) {
+                failed.add(file);
             }
         }
-        return false;
+        return failed;
     }
 
     private List<IResourceDelta> collectModelChanges(IResourceDelta delta, Predicate<IFile> modelFiles,
