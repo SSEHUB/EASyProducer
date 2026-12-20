@@ -279,6 +279,139 @@ public class ContentAssistTest {
     }
 
     /**
+     * Checks replacements in the actual VIL editor, including existing statement terminators.
+     *
+     * @throws IOException if a test script cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testVilExpressionTemplates() throws IOException, ReflectiveOperationException {
+        String body = "vilScript Demo() { main() = : { ";
+        String command = "execute <Command>(<ArgumentList>)";
+        checkVilCompletion(body + "exe| } }", "exe|", command + ";");
+        checkVilCompletion(body + "exe|; } }", "exe|", command);
+        checkVilCompletion(body + "Integer result = exe|; } }", "exe|", command);
+        checkVilCompletion(body + "jo| } }", "jo|", "join(<Left> : <First>, <Right> : <Second>);");
+        checkVilCompletion(body + "ins| } }", "ins|", "instantiate <ProjectVariableName>(<ArgumentList>);");
+        checkVilCompletion("requireVTL \"Demo\" wi|;", "wi|", "with (version >= v<VersionNumber>)");
+    }
+
+    /**
+     * Checks visible names in expression slots shared by control flow, iteration and assignments.
+     *
+     * @throws IOException if a test script cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testVilExpressionScopes() throws IOException, ReflectiveOperationException {
+        for (String statement : List.of("if (inp|) {}", "while (inp|) {}", "for (x : inp|) {}",
+            "map(x = inp|) {};", "result = inp|;", "join(a : inp|, b : other);")) {
+            checkVilCompletion("vilScript Demo() { main(Boolean input) = : { " + statement + " } }", "inp|", "input");
+        }
+    }
+
+    /**
+     * Checks completion inside partially written VIL constructs.
+     *
+     * @throws IOException if a test script cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testVilBindings() throws IOException, ReflectiveOperationException {
+        String body = "vilScript Demo(Project target) { main() = : { ";
+        checkVilCompletion(body + "instantiate tar|(); } }", "tar|", "target");
+        checkVilCompletion(body + "for (Str| item : items) {} } }", "Str|", "String");
+        checkVilCompletion(body + "join(first : a, second : b) with (sec|); } }", "sec|", "second");
+        checkVilCompletion(body + "join(exclude first : a, second : b) with (fir|); } }", "fir|", "first");
+        checkVilCompletion(body + "map(Str| item = items) {}; } }", "Str|", "String");
+        checkVilCompletion("vilScript Demo() {} vil|", "vil|", "vilScript <ScriptName>() {\n}");
+    }
+
+    /**
+     * Applies matching proposals to fresh documents to verify the exact replacement range.
+     *
+     * @param text the script with the caret marked by a vertical bar
+     * @param prefix the typed prefix including the caret
+     * @param replacement the expected insertion
+     * @throws IOException if the script cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    private static void checkVilCompletion(String text, String prefix, String replacement)
+        throws IOException, ReflectiveOperationException {
+        Document document = new Document(text.replace("|", ""));
+        List<ICompletionProposal> proposals = getVilProposals(document, text.indexOf('|'));
+        for (ICompletionProposal proposal : proposals) {
+            Document copy = new Document(document.get());
+            proposal.apply(copy);
+            if (text.replace(prefix, replacement).equals(copy.get())) {
+                return;
+            }
+        }
+        Assert.fail(text + " missing " + replacement + " in "
+            + proposals.stream().map(ICompletionProposal::getDisplayString).toList());
+    }
+
+    /**
+     * Checks the VTL header at the start of an empty or existing document.
+     *
+     * @throws IOException if a test template cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testTemplateHeader() throws IOException, ReflectiveOperationException {
+        for (String text : List.of("", "\ntemplate Demo() {}")) {
+            List<String> labels = getProposals(new Document(text), 0).stream()
+                .map(ICompletionProposal::getDisplayString).toList();
+            Assert.assertTrue(labels.toString(), labels.contains("import"));
+            Assert.assertTrue(labels.toString(), labels.contains("advice"));
+            Assert.assertTrue(labels.toString(), labels.contains("template"));
+            Assert.assertFalse(labels.toString(), labels.contains("def"));
+        }
+    }
+
+    /**
+     * Checks top-level boundaries and header ordering without invoking the statement parser.
+     *
+     * @throws IOException if a test template cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testTemplateBoundaries() throws IOException, ReflectiveOperationException {
+        String header = "import Common;\n@advice(Model)\n";
+        String start = header + "template Demo() {\n";
+        String text = start + "    // comment\n}";
+        List<String> labels = getProposals(new Document(text), header.length()).stream()
+            .map(ICompletionProposal::getDisplayString).toList();
+        Assert.assertTrue(labels.toString(), labels.contains("advice"));
+        Assert.assertFalse(labels.toString(), labels.contains("import"));
+        labels = getProposals(new Document(text), start.length()).stream()
+            .map(ICompletionProposal::getDisplayString).toList();
+        Assert.assertTrue(labels.toString(), labels.contains("def"));
+        Assert.assertTrue(labels.toString(), labels.contains("version"));
+        Assert.assertTrue(getProposals(new Document(text), text.indexOf("comment") + 2).isEmpty());
+        Assert.assertTrue(getProposals(new Document(text), text.length()).isEmpty());
+    }
+
+    /**
+     * Checks insertion of a new definition before the closing brace, including a partial prefix.
+     *
+     * @throws IOException if a test template cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testTemplateDefinition() throws IOException, ReflectiveOperationException {
+        for (String prefix : List.of("", "de")) {
+            String start = "template Demo() {\n    def existing() { 'ok' }\n    ";
+            Document document = new Document(start + prefix + "\n}");
+            List<ICompletionProposal> proposals = getProposals(document, start.length() + prefix.length());
+            ICompletionProposal def = proposals.stream().filter(p -> "def".equals(p.getDisplayString())).findFirst()
+                .orElseThrow(() -> new AssertionError("Missing def for " + document.get()));
+            def.apply(document);
+            Assert.assertEquals(start + "def <name> () {\n    }\n}", document.get());
+        }
+    }
+
+    /**
      * Checks that an empty nested block inherits variables from enclosing scopes.
      *
      * @throws IOException if the test template cannot be loaded
