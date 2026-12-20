@@ -281,7 +281,12 @@ public class BuilderTest {
             write(warning, discouragedName);
             write(vtl, "template BadTemplate() { def main() { new NoSuchArtifact(); } }");
             write(javaExpression, """
+                @advice(Example)
                 template JavaExpression() {
+                    def calls(JavaCodeBlockInterface block, JavaCodeClass cls) {
+                        block.addCall("service.configure").addArgument("c");
+                        cls.addToString().addReturn("value");
+                    }
                     def JavaCodeExpression example() { new JavaCodeExpression(); }
                 }
                 """);
@@ -317,6 +322,7 @@ public class BuilderTest {
             checkEditorAnnotation(ivml, markers[0]);
             Assert.assertEquals(0, vtl.findMarkers(Builder.VALIDATION_MARKER, false, IResource.DEPTH_ZERO).length);
             checkDependencyRecovery(project, models, ivml, vtl);
+            Assert.assertEquals(0, markers(javaExpression).length);
         } finally {
             if (project.exists()) {
                 net.ssehub.easy.producer.eclipse.persistency.eclipse.PersistenceUtils.closeProject(project);

@@ -25,6 +25,8 @@ import net.ssehub.easy.dslCore.TopLevelModelAccessor;
 import net.ssehub.easy.dslCore.ui.ConfigurationEditorFactory;
 import net.ssehub.easy.dslCore.ui.Activator.ModelReloader;
 import net.ssehub.easy.instantiation.core.model.templateModel.TemplateModel;
+import net.ssehub.easy.instantiation.core.model.vilTypes.TypeRegistry;
+import net.ssehub.easy.instantiation.java.Registration;
 import net.ssehub.easy.producer.core.mgmt.VilArgumentProvider;
 import net.ssehub.easy.producer.core.persistence.Configuration;
 import net.ssehub.easy.producer.core.persistence.Configuration.PathKind;
@@ -92,6 +94,7 @@ public class Activator extends AbstractUIPlugin {
 
     private static boolean started;
     private static boolean stopped;
+    private static boolean javaRegistrationRequested;
 
     /**
      * The constructor.
@@ -99,7 +102,20 @@ public class Activator extends AbstractUIPlugin {
     public Activator() {
     }    
     
+    /**
+     * The builder can load templates before workbench startup or Java service activation completes.
+     * Request the Java types explicitly once the workspace is available, before resolving VTL calls.
+     */
+    static synchronized void initializeVilTypes() {
+        if (!javaRegistrationRequested) {
+            Registration.register();
+            javaRegistrationRequested = true;
+        }
+        TypeRegistry.runDeferredRegistrations();
+    }
+
     private static void reloadModels(IProject project, boolean templatesOnly) {
+        initializeVilTypes();
         try {
             Configuration cfg 
                 = net.ssehub.easy.producer.eclipse.persistency.eclipse.PersistenceUtils.getConfiguration(project);

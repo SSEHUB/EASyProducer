@@ -11,7 +11,6 @@ import org.eclipse.ui.PlatformUI;
 import net.ssehub.easy.basics.logger.EASyLoggerFactory;
 import net.ssehub.easy.basics.logger.EASyLoggerFactory.EASyLogger;
 import net.ssehub.easy.instantiation.core.model.execution.TracerFactory;
-import net.ssehub.easy.instantiation.core.model.vilTypes.TypeRegistry;
 import net.ssehub.easy.producer.eclipse.observer.EclipseProgressObserver;
 import net.ssehub.easy.producer.eclipse.persistency.ResourcesMgmt;
 import net.ssehub.easy.producer.ui.core.instantiation.GuiTracerFactory;
@@ -36,7 +35,7 @@ public class Startup implements IStartup {
                     "de.uni_hildesheim.sse.easy.ui");
                 Activator.start();
                 logger.info("Processing deferred VIL/VTL registrations ...");
-                TypeRegistry.runDeferredRegistrations();
+                Activator.initializeVilTypes();
                 logger.info("EASy-Producer is up and running...");
                 Job job = new Job("EASy-Producer loading PL projects") {
                     
