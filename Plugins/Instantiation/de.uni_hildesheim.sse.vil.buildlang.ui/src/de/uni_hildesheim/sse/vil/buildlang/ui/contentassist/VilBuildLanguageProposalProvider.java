@@ -10,7 +10,6 @@ import org.eclipse.emf.ecore.EObject;
 import org.eclipse.jface.text.contentassist.ICompletionProposal;
 import org.eclipse.jface.viewers.StyledString;
 import org.eclipse.xtext.Assignment;
-import org.eclipse.xtext.nodemodel.INode;
 import org.eclipse.xtext.RuleCall;
 import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 import org.eclipse.xtext.ui.IImageHelper;
@@ -19,11 +18,11 @@ import org.eclipse.xtext.ui.editor.contentassist.ICompletionProposalAcceptor;
 
 import com.google.inject.Inject;
 
+import de.uni_hildesheim.sse.vil.buildlang.VilProposals;
 import de.uni_hildesheim.sse.vil.buildlang.ui.resources.Images;
 import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.Join;
 import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.JoinVariable;
 import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.RuleElementBlock;
-import de.uni_hildesheim.sse.vil.expressions.expressionDsl.NamedArgument;
 import de.uni_hildesheim.sse.vil.expressions.expressionDsl.VariableDeclaration;
 import de.uni_hildesheim.sse.vil.expressions.expressionDsl.Call;
 import de.uni_hildesheim.sse.vil.expressions.translation.Utils;
@@ -36,56 +35,6 @@ import de.uni_hildesheim.sse.vil.expressions.translation.Utils;
  */
 public class VilBuildLanguageProposalProvider extends AbstractVilBuildLanguageProposalProvider {
     
-    /** Grammar templates and argument selection usable without an Eclipse workbench. */
-    public static final class Proposals {
-
-        public static final String MAP_EXPRESSION = "map(<Variable> : <Expression>) { }";
-        public static final String REQUIRE_TEMPLATE = "requireVTL \"<Template>\" with (version >= v<VersionNumber>);";
-        public static final List<String> INSTANTIATIONS = List.of(
-            "instantiate <ProjectVariableName>(<ArgumentList>)",
-            "instantiate <ProjectVariableName>(<ArgumentList>) with (version >= v<VersionNumber>)",
-            "instantiate \"<RuleName>\"(<ArgumentList>)",
-            "instantiate \"<RuleName>\"(<ArgumentList>) with (version >= v<VersionNumber>)");
-
-        public static final List<String> DECLARATIONS = List.of(
-            "compound <Name> {\n}", "abstract compound <Name> {\n}",
-            "compound <Name> refines <Parent> {\n}", "typedef <Name> <Type>;", "const <Type> <Name> = <Value>;",
-            "protected <RuleName>() = : {\n}", "@<Annotation> <RuleName>() = : {\n}");
-
-        public static final List<String> CONTROL_FLOW = List.of(
-            "if (<Condition>) {\n}", "if (<Condition>) {\n} else {\n}",
-            "for (<Variable> : <Collection>) {\n}", "while (<Condition>) {\n}");
-
-        private Proposals() {
-        }
-
-        /**
-         * Finds the positional argument under the caret, ignoring arguments to its right.
-         *
-         * @param call the enclosing call
-         * @param offset the start of completion
-         * @return the index or -1 for named arguments
-         */
-        public static int argumentIndex(Call call, int offset) {
-            int index = 0;
-            if (call.getParam() != null) {
-                for (NamedArgument argument : call.getParam().getParam()) {
-                    INode node = NodeModelUtils.getNode(argument);
-                    if (node == null || node.getOffset() > offset) {
-                        break;
-                    }
-                    if (argument.getName() != null) {
-                        return -1;
-                    }
-                    if (node.getEndOffset() < offset) {
-                        index++;
-                    }
-                }
-            }
-            return index;
-        }
-    }
-
     @Inject
     private IImageHelper imageHelper;
     
@@ -115,7 +64,7 @@ public class VilBuildLanguageProposalProvider extends AbstractVilBuildLanguagePr
     @Override
     public void completeImplementationUnit_Requires(EObject model, Assignment assignment,
         ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-        proposeTemplates(context, acceptor, Proposals.REQUIRE_TEMPLATE);
+        proposeTemplates(context, acceptor, VilProposals.REQUIRE_TEMPLATE);
     }
 
     @Override
@@ -188,7 +137,7 @@ public class VilBuildLanguageProposalProvider extends AbstractVilBuildLanguagePr
                 acceptor.accept(proposal);   
             }
         }
-        proposeTemplates(context, acceptor, Proposals.DECLARATIONS.toArray(String[]::new));
+        proposeTemplates(context, acceptor, VilProposals.DECLARATIONS.toArray(String[]::new));
         // Propose new variable declaration
         completeVariableDeclaration_Type(model, assignment, context, acceptor);
         // Propose new rule definition
@@ -298,7 +247,7 @@ public class VilBuildLanguageProposalProvider extends AbstractVilBuildLanguagePr
     
     protected void proposeBasicRuleCommands(EObject model, Assignment assignment,
         ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-        proposeTemplates(context, acceptor, Proposals.CONTROL_FLOW.toArray(String[]::new));
+        proposeTemplates(context, acceptor, VilProposals.CONTROL_FLOW.toArray(String[]::new));
         proposeTemplates(context, acceptor, "const <Type> <Name> = <Value>;",
             "new <Type>(<ArgumentList>)", "super.<RuleName>(<ArgumentList>)");
         // Propose operating system command ("execute")
@@ -317,7 +266,7 @@ public class VilBuildLanguageProposalProvider extends AbstractVilBuildLanguagePr
     
     protected void proposeIteratedExecution(EObject model, Assignment assignment,
         ContentAssistContext context, ICompletionProposalAcceptor acceptor, int indentation) {
-        String proposalString = Proposals.MAP_EXPRESSION + (model instanceof VariableDeclaration ? "" : ";");
+        String proposalString = VilProposals.MAP_EXPRESSION + (model instanceof VariableDeclaration ? "" : ";");
         StyledString mapDisplayString = new StyledString("Iterated execution - \"map\"");
         acceptor.accept(createCompletionProposal(proposalString, mapDisplayString,
                 imageHelper.getImage(Images.NAME_MAP), 280, context.getPrefix(), context));
@@ -334,7 +283,7 @@ public class VilBuildLanguageProposalProvider extends AbstractVilBuildLanguagePr
     
     protected void proposeInstantiateExpression(EObject model, Assignment assignment,
         ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-        for (String proposal : Proposals.INSTANTIATIONS) {
+        for (String proposal : VilProposals.INSTANTIATIONS) {
             acceptor.accept(createCompletionProposal(proposal, new StyledString(proposal),
                 imageHelper.getImage(Images.NAME_INSTANTIATE), 240, context.getPrefix(), context));
         }
@@ -423,7 +372,7 @@ public class VilBuildLanguageProposalProvider extends AbstractVilBuildLanguagePr
         }
         String ruleName = Utils.getQualifiedNameString(call.getName());
         List<String> typeList = getUtility().searchForRuleParameterTypes(ruleName, context.getLastCompleteNode());
-        int index = Proposals.argumentIndex(call, context.getOffset());
+        int index = VilProposals.argumentIndex(call, context.getOffset());
         if (typeList != null && index < typeList.size()) {
             List<String> types = index < 0 ? typeList : List.of(typeList.get(index));
             List<StyledString> proposals = getUtility().getAllVarsForType(context.getLastCompleteNode(),

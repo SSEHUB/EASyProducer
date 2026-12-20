@@ -19,27 +19,12 @@
     <testSourceDirectory>src</testSourceDirectory>
     <directory>bin</directory>
     <testOutputDirectory>bin/test-classes</testOutputDirectory>
-    <!-- Let Tycho select the host architecture so the matching SWT fragment resolves. -->
-    <plugins>
-      <plugin>
-        <groupId>org.eclipse.tycho</groupId>
-        <artifactId>tycho-surefire-plugin</artifactId>
-        <executions>
-          <execution>
-            <id>default-test</id>
-            <configuration>
-              <argLine>${tycho.testArgLine} --add-opens=java.xml/com.sun.org.apache.xerces.internal.dom=ALL-UNNAMED</argLine>
-            </configuration>
-          </execution>
-        </executions>
-      </plugin>
-    </plugins>
   </build>
 
   <dependencies>
      <dependency>
         <groupId>net.ssehub.easy</groupId>
-        <artifactId>de.uni_hildesheim.sse.vil.buildlang.ui</artifactId>
+        <artifactId>de.uni_hildesheim.sse.vil.buildlang</artifactId>
         <version>${project.version}</version>
      </dependency>
      <dependency>
