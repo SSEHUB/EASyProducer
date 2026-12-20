@@ -39,9 +39,30 @@ public class VilBuildLanguageProposalProviderTest {
     /** Checks the iterator and separator in the map template. */
     @Test
     public void testMap() {
-        String map = VilProposals.MAP_EXPRESSION.replace("<Variable>", "item")
-            .replace("<Expression>", "items");
-        parse("vilScript Sample() { run() = : { " + map + "; } }");
+        for (String template : VilProposals.MAPS) {
+            String map = template.replace("<Variable>", "item").replace("<Type>", "String")
+                .replace("<Expression>", "items");
+            parse("vilScript Sample() { run() = : { " + map + "; } }");
+        }
+    }
+
+    /** Checks unfiltered joins, conditional joins and exclusion on either binding. */
+    @Test
+    public void testJoins() {
+        Assert.assertEquals(4, VilProposals.JOINS.size());
+        for (String template : VilProposals.JOINS) {
+            String join = template.replace("<Left>", "a").replace("<Right>", "b")
+                .replace("<First>", "source").replace("<Second>", "target").replace("<Condition>", "a == b");
+            parse("vilScript Sample() { run() = : { " + join + "; } }");
+        }
+    }
+
+    /** Checks a qualified command in a variable initializer and a versioned insert. */
+    @Test
+    public void testExecute() {
+        String command = VilProposals.EXECUTE.replace("<Command>", "tools::compile").replace("<ArgumentList>", "src");
+        String version = VilProposals.VERSION_SPEC.replace("<VersionNumber>", "1.2");
+        parse("insert Base " + version + "; vilScript Sample() { Integer result = " + command + "; }");
     }
 
     /** Checks quoted rules and project references with and without versions. */
@@ -85,8 +106,8 @@ public class VilBuildLanguageProposalProviderTest {
     @Test
     public void testControlFlow() {
         for (String template : VilProposals.CONTROL_FLOW) {
-            String statement = template.replace("<Condition>", "true").replace("<Variable>", "item")
-                .replace("<Collection>", "items");
+            String statement = template.replace("<Type>", "String").replace("<Condition>", "true")
+                .replace("<Variable>", "item").replace("<Collection>", "items");
             parse("vilScript Sample() { run() = : { " + statement + " } }");
         }
     }

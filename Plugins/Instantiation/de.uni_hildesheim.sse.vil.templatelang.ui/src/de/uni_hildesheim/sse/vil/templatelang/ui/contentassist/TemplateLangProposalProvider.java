@@ -23,7 +23,7 @@ import com.google.inject.Inject;
 import de.uni_hildesheim.sse.vil.templatelang.ui.resources.Images;
 
 /**
- * see http://www.eclipse.org/Xtext/documentation/latest/xtext.html#contentAssist on how to customize content assistant
+ * Provides completion proposals for VTL templates.
  */
 public class TemplateLangProposalProvider extends AbstractTemplateLangProposalProvider {
 
@@ -33,13 +33,21 @@ public class TemplateLangProposalProvider extends AbstractTemplateLangProposalPr
     @Override
     public void completeKeyword(Keyword keyword, ContentAssistContext contentAssistContext,
             ICompletionProposalAcceptor acceptor) {
-        //System.out.println("Keyword" + contentAssistContext.getLastCompleteNode().getSemanticElement());
-        
-        // Currently, leave this method empty - used to remove default keyword proposals.
+        if ("template".equals(keyword.getValue())) {
+            proposeStatement("template <name>() {\n}", "template", Images.NAME_VILTEMPLATE,
+                contentAssistContext, acceptor);
+        }
     }
-    
+
     @Override
-    public void completeLanguageUnit_Imports(EObject model, Assignment assignment, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+    public void completeLanguageUnit_Formatting(EObject model, Assignment assignment, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        proposeStatement("@format(", "format", Images.NAME_FORMAT, context, acceptor);
+    }
+
+    @Override
+    public void completeLanguageUnit_Imports(EObject model, Assignment assignment,
+        ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
         String toEditor = "import ";
         StyledString toDisplay = new StyledString("import");
         ICompletionProposal proposal = createCompletionProposal(toEditor, toDisplay,
@@ -48,7 +56,8 @@ public class TemplateLangProposalProvider extends AbstractTemplateLangProposalPr
     }
     
     @Override
-    public void completeLanguageUnit_JavaExts(EObject model, Assignment assignment, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+    public void completeLanguageUnit_JavaExts(EObject model, Assignment assignment,
+        ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
         String toEditor = "extension ";
         StyledString toDisplay = new StyledString("extension");
         ICompletionProposal proposal = createCompletionProposal(toEditor, toDisplay,
@@ -57,7 +66,8 @@ public class TemplateLangProposalProvider extends AbstractTemplateLangProposalPr
     }
     
     @Override
-    public void completeLanguageUnit_Advices(EObject model, Assignment assignment, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+    public void completeLanguageUnit_Advices(EObject model, Assignment assignment,
+        ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
         String toEditor = "@advice(";
         StyledString toDisplay = new StyledString("advice");
         ICompletionProposal proposal = createCompletionProposal(toEditor, toDisplay,
@@ -66,7 +76,8 @@ public class TemplateLangProposalProvider extends AbstractTemplateLangProposalPr
     }
     
     @Override
-    public void completeLanguageUnit_Indent(EObject model, Assignment assignment, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+    public void completeLanguageUnit_Indent(EObject model, Assignment assignment,
+        ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
         String toEditor = "@indent(";
         StyledString toDisplay = new StyledString("indent");
         ICompletionProposal proposal = createCompletionProposal(toEditor, toDisplay,
@@ -75,8 +86,9 @@ public class TemplateLangProposalProvider extends AbstractTemplateLangProposalPr
     }
     
     @Override
-    public void completeLanguageUnit_Version(EObject model, Assignment assignment, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-        String toEditor = "version v1.0";
+    public void completeLanguageUnit_Version(EObject model, Assignment assignment,
+        ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+        String toEditor = "version v1.0;";
         StyledString toDisplay = new StyledString("version");
         ICompletionProposal proposal = createCompletionProposal(toEditor, toDisplay,
                 imageHelper.getImage(Images.NAME_VERSION), 1000, context.getPrefix(), context);
@@ -84,7 +96,8 @@ public class TemplateLangProposalProvider extends AbstractTemplateLangProposalPr
     }
     
     @Override
-    public void completeLanguageUnit_Elements(EObject model, Assignment assignment, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+    public void completeLanguageUnit_Elements(EObject model, Assignment assignment,
+        ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
         String toEditor = "def <name> () {\n    }";
         StyledString toDisplay = new StyledString("def");
         ICompletionProposal proposal = createCompletionProposal(toEditor, toDisplay,
@@ -97,7 +110,7 @@ public class TemplateLangProposalProvider extends AbstractTemplateLangProposalPr
             imageHelper.getImage(Images.NAME_VARIABLEDECLARATION), 999, context.getPrefix(), context);
         acceptor.accept(proposal);
 
-        toEditor = "compound <name> () {\n    }";
+        toEditor = "compound <name> {\n    }";
         toDisplay = new StyledString("compound");
         proposal = createCompletionProposal(toEditor, toDisplay,
             imageHelper.getImage(Images.NAME_COMPOUND), 995, context.getPrefix(), context);
@@ -210,13 +223,15 @@ public class TemplateLangProposalProvider extends AbstractTemplateLangProposalPr
     }
 
     @Override
-    public void completeAlternative_Expr(EObject model, Assignment assignment, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+    public void completeAlternative_Expr(EObject model, Assignment assignment,
+        ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
         List<String> typeList = new ArrayList<String>();
         typeList.add("boolean");
-        List<StyledString> proposalList = getUtility().getAllVarsInStmtWithType(context.getLastCompleteNode(), typeList);
+        List<StyledString> proposalList = getUtility().getAllVarsInStmtWithType(
+            context.getLastCompleteNode(), typeList);
         if (proposalList != null) {
             for (StyledString toDisplay : proposalList) {
-                String toEditor = toDisplay.getString().substring(0, toDisplay.getString().indexOf(":") -1);
+                String toEditor = toDisplay.getString().substring(0, toDisplay.getString().indexOf(":") - 1);
                 ICompletionProposal proposal = createCompletionProposal(toEditor, toDisplay,
                         imageHelper.getImage(Images.NAME_VARIABLEDECLARATION), 1000, context.getPrefix(), context);
                 acceptor.accept(proposal);
@@ -225,7 +240,8 @@ public class TemplateLangProposalProvider extends AbstractTemplateLangProposalPr
     }
     
     @Override
-    public void completeVariableDeclaration_Expression(EObject model, Assignment assignment, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+    public void completeVariableDeclaration_Expression(EObject model, Assignment assignment,
+        ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
         debug(">completeVariableDeclaration_Expression");
         // Propose all operations (as we do not know what the user wants to define)
         proposeOperations(model, assignment, context, acceptor, true);
@@ -240,7 +256,8 @@ public class TemplateLangProposalProvider extends AbstractTemplateLangProposalPr
     
 
     @Override
-    public void complete_VilDef(EObject model, RuleCall ruleCall, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+    public void complete_VilDef(EObject model, RuleCall ruleCall,
+        ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
         debug(">complete_VilDef");
         String proposalString = "<DefName>() {\n\n    }";
         acceptor.accept(createCompletionProposal(proposalString, new StyledString("Def"),

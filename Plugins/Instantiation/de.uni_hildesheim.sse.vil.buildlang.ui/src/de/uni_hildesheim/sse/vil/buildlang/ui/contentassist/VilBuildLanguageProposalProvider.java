@@ -10,6 +10,7 @@ import org.eclipse.emf.ecore.EObject;
 import org.eclipse.jface.text.contentassist.ICompletionProposal;
 import org.eclipse.jface.viewers.StyledString;
 import org.eclipse.xtext.Assignment;
+import org.eclipse.xtext.EcoreUtil2;
 import org.eclipse.xtext.RuleCall;
 import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 import org.eclipse.xtext.ui.IImageHelper;
@@ -23,7 +24,6 @@ import de.uni_hildesheim.sse.vil.buildlang.ui.resources.Images;
 import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.Join;
 import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.JoinVariable;
 import de.uni_hildesheim.sse.vil.buildlang.vilBuildLanguage.RuleElementBlock;
-import de.uni_hildesheim.sse.vil.expressions.expressionDsl.VariableDeclaration;
 import de.uni_hildesheim.sse.vil.expressions.expressionDsl.Call;
 import de.uni_hildesheim.sse.vil.expressions.translation.Utils;
 
@@ -68,6 +68,12 @@ public class VilBuildLanguageProposalProvider extends AbstractVilBuildLanguagePr
     }
 
     @Override
+    public void complete_VersionSpec(EObject model, RuleCall ruleCall,
+        ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+        proposeTemplates(context, acceptor, VilProposals.VERSION_SPEC);
+    }
+
+    @Override
     public void completeLanguageUnit_Advices(EObject model, Assignment assignment,
         ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
         debug("completeLanguageUnit_Advices");
@@ -84,7 +90,7 @@ public class VilBuildLanguageProposalProvider extends AbstractVilBuildLanguagePr
     public void completeImplementationUnit_Imports(EObject model, Assignment assignment,
         ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
         proposeTemplates(context, acceptor, "insert <ScriptName>;", "import <ScriptName>*;",
-            "insert <ScriptName>*;");
+            "insert <ScriptName>*;", "insert <ScriptName> " + VilProposals.VERSION_SPEC + ";");
         String proposalString = "import <ScriptName>;";
         // Propose simple script import
         acceptor.accept(createCompletionProposal(proposalString, new StyledString("Script import"),
@@ -99,7 +105,9 @@ public class VilBuildLanguageProposalProvider extends AbstractVilBuildLanguagePr
     public void completeImplementationUnit_Scripts(EObject model, Assignment assignment,
         ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
         debug("completeImplementationUnit_Scripts");
-        if (!getUtility().hasScript(context.getLastCompleteNode())) {            
+        if (getUtility().hasScript(context.getLastCompleteNode())) {
+            proposeTemplates(context, acceptor, "vilScript <ScriptName>() {\n}");
+        } else {
             String vilFileName = getUtility().getVilFileName(context.getRootModel());
             if (vilFileName == null || vilFileName.isEmpty()) {
                 vilFileName = "<ScriptName>";
@@ -238,62 +246,78 @@ public class VilBuildLanguageProposalProvider extends AbstractVilBuildLanguagePr
     }
 
     @Override
-    public void completeMap_Block(EObject model, Assignment assignment,
+    public void complete_RuleElementBlock(EObject model, RuleCall ruleCall,
         ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-        debug("completeMap_Block");
-        proposeParentParamsVars(model, assignment, context, acceptor, false);
-        proposeParamsWithSpecifiedTypes(model, assignment, context, acceptor);
+        proposeTemplates(context, acceptor, "{\n}");
     }
-    
+
+    @Override
+    public void completeLoopVariable_Type(EObject model, Assignment assignment,
+        ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+        completeVariableDeclaration_Type(model, assignment, context, acceptor);
+    }
+
+    @Override
+    public void completeInstantiate_Project(EObject model, Assignment assignment,
+        ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+        getUtility().getVisibleVariables(model, context.getOffset()).forEach((name, type) -> {
+            if ("Project".equals(type)) {
+                proposeTemplates(context, acceptor, name);
+            }
+        });
+    }
+
     protected void proposeBasicRuleCommands(EObject model, Assignment assignment,
         ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
         proposeTemplates(context, acceptor, VilProposals.CONTROL_FLOW.toArray(String[]::new));
-        proposeTemplates(context, acceptor, "const <Type> <Name> = <Value>;",
-            "new <Type>(<ArgumentList>)", "super.<RuleName>(<ArgumentList>)");
-        // Propose operating system command ("execute")
-        String proposalString = "execute <StringOrPath>(<ArgumentList>)";
-        StyledString execDisplayString = new StyledString("execute <StringOrPath>(<ArgumentList>)");
-        execDisplayString.append(" : Void", StyledString.QUALIFIER_STYLER);
-        acceptor.accept(createCompletionProposal(proposalString, execDisplayString,
-                imageHelper.getImage(Images.NAME_INSTANTIATOR), 300, context.getPrefix(), context));
-        // Propose iterated execution ("map")
-        proposeIteratedExecution(model, assignment, context, acceptor, 8);
-        // Propose join expression ("join")
-        proposeJoinExpression(model, assignment, context, acceptor);
-        // Propose instantiate expression ("instantiate")
-        proposeInstantiateExpression(model, assignment, context, acceptor);
+        proposeTemplates(context, acceptor, "const <Type> <Name> = <Value>;", "<Type> <Name>;");
+        String text = context.getRootNode().getText();
+        int next = context.getOffset();
+        while (next < text.length() && Character.isWhitespace(text.charAt(next))) {
+            next++;
+        }
+        proposeExpressions(context, acceptor, next < text.length() && text.charAt(next) == ';' ? "" : ";");
     }
-    
-    protected void proposeIteratedExecution(EObject model, Assignment assignment,
-        ContentAssistContext context, ICompletionProposalAcceptor acceptor, int indentation) {
-        String proposalString = VilProposals.MAP_EXPRESSION + (model instanceof VariableDeclaration ? "" : ";");
-        StyledString mapDisplayString = new StyledString("Iterated execution - \"map\"");
-        acceptor.accept(createCompletionProposal(proposalString, mapDisplayString,
+
+    /**
+     * Only standalone expression statements own their trailing semicolon.
+     *
+     * @param context the editor context
+     * @param acceptor the proposal receiver
+     * @param suffix the statement terminator, or an empty string in an expression
+     */
+    private void proposeExpressions(ContentAssistContext context, ICompletionProposalAcceptor acceptor, String suffix) {
+        proposeTemplates(context, acceptor, "new <Type>(<ArgumentList>)" + suffix,
+            "super.<RuleName>(<ArgumentList>)" + suffix);
+        acceptor.accept(createCompletionProposal(VilProposals.EXECUTE + suffix, new StyledString(VilProposals.EXECUTE),
+            imageHelper.getImage(Images.NAME_INSTANTIATOR), 300, context.getPrefix(), context));
+        for (String map : VilProposals.MAPS) {
+            acceptor.accept(createCompletionProposal(map + suffix, new StyledString(map),
                 imageHelper.getImage(Images.NAME_MAP), 280, context.getPrefix(), context));
-    }
-    
-    protected void proposeJoinExpression(EObject model, Assignment assignment,
-        ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-        String proposalString = "join(<Name1>:<Expression>, <Name2>:<Expression>) with (<Expression>)";
-        StyledString joinDisplayString = new StyledString("Join expression - \"join\"");
-        joinDisplayString.append(" : Sequence", StyledString.QUALIFIER_STYLER);
-        acceptor.accept(createCompletionProposal(proposalString, joinDisplayString,
+        }
+        for (String join : VilProposals.JOINS) {
+            acceptor.accept(createCompletionProposal(join + suffix, new StyledString(join),
                 imageHelper.getImage(Images.NAME_JOIN), 260, context.getPrefix(), context));
-    }
-    
-    protected void proposeInstantiateExpression(EObject model, Assignment assignment,
-        ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+        }
         for (String proposal : VilProposals.INSTANTIATIONS) {
-            acceptor.accept(createCompletionProposal(proposal, new StyledString(proposal),
+            acceptor.accept(createCompletionProposal(proposal + suffix, new StyledString(proposal),
                 imageHelper.getImage(Images.NAME_INSTANTIATE), 240, context.getPrefix(), context));
         }
     }
 
     @Override
-    public void completeJoin_Condition(EObject model, Assignment assignment, ContentAssistContext context,
+    public void complete_Expression(EObject model, RuleCall ruleCall, ContentAssistContext context,
         ICompletionProposalAcceptor acceptor) {
         proposeVisibleVariables(model, context, acceptor);
-        if (model instanceof Join join) {
+        proposeExpressions(context, acceptor, "");
+        proposeTemplates(context, acceptor, "true", "false");
+    }
+
+    @Override
+    public void completeJoin_Condition(EObject model, Assignment assignment, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        Join join = EcoreUtil2.getContainerOfType(model, Join.class);
+        if (join != null) {
             for (JoinVariable binding : new JoinVariable[] {join.getVar1(), join.getVar2()}) {
                 if (binding != null && binding.getVar() != null) {
                     proposeTemplates(context, acceptor, binding.getVar());
@@ -388,14 +412,9 @@ public class VilBuildLanguageProposalProvider extends AbstractVilBuildLanguagePr
     @Override
     public void completeVariableDeclaration_Expression(EObject model, Assignment assignment,
         ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-        proposeTemplates(context, acceptor, "new <Type>(<ArgumentList>)", "super.<RuleName>(<ArgumentList>)",
-            "true", "false");
-        proposeIteratedExecution(model, assignment, context, acceptor, 8);
-        proposeInstantiateExpression(model, assignment, context, acceptor);
+        super.completeVariableDeclaration_Expression(model, assignment, context, acceptor);
         proposeDefinedRules(model, assignment, context, acceptor, false);
-        proposeVisibleVariables(model, context, acceptor);
         proposeOperations(model, assignment, context, acceptor, true);
-        proposeJoinExpression(model, assignment, context, acceptor);
         proposeInstantiators(model, assignment, context, acceptor);
     }
     
