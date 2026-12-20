@@ -4,6 +4,8 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 import net.ssehub.easy.basics.Environment;
 import net.ssehub.easy.basics.logger.EASyLoggerFactory;
@@ -37,7 +39,7 @@ public class TypeRegistry {
     public static final TypeRegistry DEFAULT = new TypeRegistry();
 
     private static final EASyLogger LOGGER = EASyLoggerFactory.INSTANCE.getLogger(TypeRegistry.class, Bundle.ID);
-    private static List<Runnable> deferredRegistrations = new ArrayList<>();
+    private static final Queue<Runnable> DEFERRED_REGISTRATIONS = new ConcurrentLinkedQueue<>();
 
     /**
      * Caches the operations vs. inheriting invisible methods.
@@ -1155,7 +1157,7 @@ public class TypeRegistry {
      */
     public static void considerDeferredRegistration(Runnable runnable) {
         if (Environment.runsInEclipse()) {
-            deferredRegistrations.add(runnable);
+            DEFERRED_REGISTRATIONS.add(runnable);
         } else {
             runnable.run();
         }
@@ -1164,11 +1166,12 @@ public class TypeRegistry {
     /**
      * Processes all deferred registrations.
      */
-    public static void runDeferredRegistrations() {
-        for (Runnable r: deferredRegistrations) {
-            r.run();
+    public static synchronized void runDeferredRegistrations() {
+        // Service activation can enqueue further registrations while the workspace is starting.
+        Runnable registration;
+        while ((registration = DEFERRED_REGISTRATIONS.poll()) != null) {
+            registration.run();
         }
-        deferredRegistrations.clear();
     }
 
 }
