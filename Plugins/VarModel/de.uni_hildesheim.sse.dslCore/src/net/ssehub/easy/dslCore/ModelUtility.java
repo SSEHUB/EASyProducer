@@ -788,13 +788,28 @@ public abstract class ModelUtility <E extends EObject, R extends IModel> impleme
         /**
          * Parse the text and cut it.
          * 
-         * @return the inital or modified text
-         * @throws IOException if reading a character fails
+         * @return the initial or modified text
+         * @throws IOException if reading the input fails
          */
         private String parse() throws IOException {
-            int data;
-            while ((data = in.read()) != -1) {
-                char c = (char) data;
+            // File channel streams otherwise perform a native read for every byte of the model.
+            byte[] buffer = new byte[8192];
+            int length;
+            while ((length = in.read(buffer)) != -1) {
+                parseChunk(buffer, length);
+            }
+            return out.toString();
+        }
+
+        /**
+         * Continues scanning with the current parser state, even across split tokens and comments.
+         *
+         * @param buffer the bytes read from the model
+         * @param length the number of valid bytes
+         */
+        private void parseChunk(byte[] buffer, int length) {
+            for (int i = 0; i < length; i++) {
+                char c = (char) Byte.toUnsignedInt(buffer[i]);
                 ParseState nextState = handleEscape(state);
                 if (nextState == state) { // not changed by handleEscape
                     switch (c) {
@@ -818,12 +833,14 @@ public abstract class ModelUtility <E extends EObject, R extends IModel> impleme
                     case '\\':
                         nextState = handleBackSlash(state, nextState);
                         break;
-                    case '(', '[':
+                    case '(':
+                    case '[':
                         if (ParseState.CODE == state) {
                             parLevel++;
                         }
                         break;
-                    case ')', ']':
+                    case ')':
+                    case ']':
                         if (ParseState.CODE == state) {
                             parLevel--;
                         }
@@ -850,7 +867,6 @@ public abstract class ModelUtility <E extends EObject, R extends IModel> impleme
                 }
                 state = handleOut(c, nextState);
             }
-            return out.toString();
         }
         
         /**
