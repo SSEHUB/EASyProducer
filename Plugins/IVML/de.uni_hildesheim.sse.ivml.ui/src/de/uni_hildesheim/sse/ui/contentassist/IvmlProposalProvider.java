@@ -3,1681 +3,591 @@
  */
 package de.uni_hildesheim.sse.ui.contentassist;
 
-import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.StringJoiner;
 
-import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.ecore.EObject;
-import org.eclipse.jface.text.IDocument;
-import org.eclipse.jface.text.contentassist.ICompletionProposal;
 import org.eclipse.jface.viewers.StyledString;
 import org.eclipse.xtext.Assignment;
+import org.eclipse.xtext.EcoreUtil2;
 import org.eclipse.xtext.Keyword;
 import org.eclipse.xtext.RuleCall;
 import org.eclipse.xtext.nodemodel.INode;
 import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 import org.eclipse.xtext.ui.IImageHelper;
-import org.eclipse.xtext.ui.editor.contentassist.ConfigurableCompletionProposal;
 import org.eclipse.xtext.ui.editor.contentassist.ContentAssistContext;
 import org.eclipse.xtext.ui.editor.contentassist.ICompletionProposalAcceptor;
 
 import com.google.inject.Inject;
 
-import de.uni_hildesheim.sse.ModelUtility;
 import de.uni_hildesheim.sse.ivml.AnnotateTo;
-import de.uni_hildesheim.sse.ivml.DerivedType;
+import de.uni_hildesheim.sse.ivml.Eval;
+import de.uni_hildesheim.sse.ivml.ExpressionAccess;
+import de.uni_hildesheim.sse.ivml.ImportStmt;
+import de.uni_hildesheim.sse.ivml.InterfaceDeclaration;
+import de.uni_hildesheim.sse.ivml.OpDefStatement;
+import de.uni_hildesheim.sse.ivml.PrimaryExpression;
 import de.uni_hildesheim.sse.ivml.Project;
 import de.uni_hildesheim.sse.ivml.Type;
 import de.uni_hildesheim.sse.ivml.Typedef;
 import de.uni_hildesheim.sse.ivml.TypedefCompound;
 import de.uni_hildesheim.sse.ivml.TypedefEnum;
 import de.uni_hildesheim.sse.ivml.TypedefEnumLiteral;
+import de.uni_hildesheim.sse.ivml.VariabilityUnit;
 import de.uni_hildesheim.sse.ivml.VariableDeclaration;
-import de.uni_hildesheim.sse.ivml.VariableDeclarationPart;
 import de.uni_hildesheim.sse.ivml.impl.TypedefCompoundImpl;
-import de.uni_hildesheim.sse.ivml.impl.VariableDeclarationImpl;
 import de.uni_hildesheim.sse.translation.Utils;
-import de.uni_hildesheim.sse.translation.Utils.SplitResult;
 import de.uni_hildesheim.sse.ui.resources.Images;
+import net.ssehub.easy.dslCore.ui.contentAssist.ProposalProviderUtilities;
 import net.ssehub.easy.varModel.model.datatypes.IDatatype;
 import net.ssehub.easy.varModel.model.datatypes.Operation;
 import net.ssehub.easy.varModel.model.datatypes.TypeMapper;
 
-import static net.ssehub.easy.dslCore.ui.contentAssist.ProposalProviderUtilities.*;
-
 /**
- * Customized IVML content assist, just for statements. Please refer to the
- * superclass for expression proposals.
- * 
+ * Completes IVML declarations and delegates member and operation access to the expression provider.
+ *
  * @author Dernek
  */
 public class IvmlProposalProvider extends ExpressionProposalProvider {
 
-    private final String namedefinition = "<name>";
-    private final String implExpr = "<implicationExpression>";
-    private final String[] IVML_DATATYPES = { "Integer", "Real", "Boolean", "String", "Meta", "Any", "Container", "Set",
-                    "Sequence", "Compound", "Derived", "Enum", "OrderedEnum", "Reference" };
+    private static final List<String> BASIC_TYPES = List.of("Integer", "Real", "Boolean", "String",
+        "Constraint", "Any");
+    private static final List<String> DERIVED_TYPES = List.of("setOf", "sequenceOf", "refTo");
 
     @Inject
     private IImageHelper imageHelper;
 
     /**
-     * Get the project.
-     * 
-     * @param node
-     *            ProjectNode
-     * @return ProjectObject
+     * Offers insertions with the same icon, using the insertion text for prefix matching.
+     *
+     * @param context the editor context
+     * @param acceptor the proposal receiver
+     * @param icon the image name
+     * @param templates the alternatives
      */
-    private Project findProject(INode node) {
-        Project result = null;
-        if (null != node) {
-            if (node.getSemanticElement() != null && node.getSemanticElement() instanceof Project) {
-                result = (Project) node.getSemanticElement();
-            } else {
-                result = findProject(node.getParent());
-            }
+    private void offer(ContentAssistContext context, ICompletionProposalAcceptor acceptor, String icon,
+        String... templates) {
+        for (String template : templates) {
+            acceptor.accept(createCompletionProposal(template, new StyledString(template), imageHelper.getImage(icon),
+                500, context.getPrefix(), context));
         }
-        return result;
+    }
+
+    @Override
+    public void completeVariabilityUnit_Projects(EObject model, Assignment assignment, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        offer(context, acceptor, Images.NAME_PROJECT, "project <name> {\n}");
     }
 
     @Override
     public void complete_VERSION(EObject model, RuleCall ruleCall, ContentAssistContext context,
-                    ICompletionProposalAcceptor acceptor) {
-        // if (context.getCurrentNode().getParent() instanceof Project // only
-        // allow in top-level context
-        // && !isVersionStatementDeclared(context.getLastCompleteNode())) {
-        StyledString toDisplay = new StyledString("Version");
-        ICompletionProposal proposal = createCompletionProposal("v1.0", toDisplay,
-                        imageHelper.getImage(Images.NAME_VERSION), 700, context.getPrefix(), context);
-        acceptor.accept(proposal);
-        // }
+        ICompletionProposalAcceptor acceptor) {
+        offer(context, acceptor, Images.NAME_VERSION, "v1.0");
     }
 
     @Override
     public void completeProject_Version(EObject model, Assignment assignment, ContentAssistContext context,
         ICompletionProposalAcceptor acceptor) {
-        StyledString toDisplay = new StyledString("Default version statement");
-        ICompletionProposal proposal = createCompletionProposal("version v1.0;", toDisplay,
-            imageHelper.getImage(Images.NAME_VERSION), 700, context.getPrefix(), context);
-        acceptor.accept(proposal);
+        offer(context, acceptor, Images.NAME_VERSION, "version v1.0;");
     }
 
     @Override
     public void completeProject_Imports(EObject model, Assignment assignment, ContentAssistContext context,
         ICompletionProposalAcceptor acceptor) {
-        StyledString toDisplay = new StyledString("import");
-        ICompletionProposal proposal = createCompletionProposal("import  ", toDisplay,
-            imageHelper.getImage(Images.NAME_IMPORT), 800, context.getPrefix(), context);
-        acceptor.accept(proposal);
+        for (String action : List.of("import ", "insert ")) {
+            offer(context, acceptor, Images.NAME_IMPORT, action + "<Project>;", action + "<Project>::<Interface>;",
+                action + "<Project>*;", action + "<Project> with (version >= v1.0);");
+        }
+        // The optional import keyword lets an identifier start an import. Xtext can stop its
+        // first set there even though the entire import section is optional.
+        if (!hasAssignment(context, "conflicts")) {
+            completeProject_Conflicts(model, assignment, context, acceptor);
+            completeProject_Interfaces(model, assignment, context, acceptor);
+            completeProjectContents_Elements(model, assignment, context, acceptor);
+            proposeVisibleVariables(model, context, acceptor);
+            proposeExpressions(model, context, acceptor);
+        }
     }
 
     @Override
     public void completeImportStmt_Name(EObject model, Assignment assignment, ContentAssistContext context,
         ICompletionProposalAcceptor acceptor) {
-        acceptor.accept(createCompletionProposal("", "choose a name", imageHelper.getImage(Images.NAME_IMPORT),
-            context));
-    }
-
-    @Override
-    public void completeProject_Conflicts(EObject model, Assignment assignment, ContentAssistContext context,
-        ICompletionProposalAcceptor acceptor) {
-        StyledString toDisplay = new StyledString("conflict");
-        ICompletionProposal proposal = createCompletionProposal("conflict ", toDisplay,
-            imageHelper.getImage(Images.NAME_CONFLICTS), 800, context.getPrefix(), context);
-        acceptor.accept(proposal);
+        proposeProjects(model, context, acceptor);
     }
 
     @Override
     public void completeConflictStmt_Name(EObject model, Assignment assignment, ContentAssistContext context,
         ICompletionProposalAcceptor acceptor) {
-        acceptor.accept(createCompletionProposal("", "choose a name", imageHelper.getImage(Images.NAME_CONFLICTS),
-            context));
+        proposeProjects(model, context, acceptor);
+    }
+
+    /**
+     * Offers other projects declared in the same editor document, including unsaved changes.
+     *
+     * @param model the semantic context
+     * @param context the editor context
+     * @param acceptor the proposal receiver
+     */
+    private void proposeProjects(EObject model, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+        Project current = EcoreUtil2.getContainerOfType(model, Project.class);
+        if (context.getRootModel() instanceof VariabilityUnit unit) {
+            for (Project project : unit.getProjects()) {
+                if (project != current && project.getName() != null) {
+                    offer(context, acceptor, Images.NAME_PROJECT, project.getName());
+                }
+            }
+        }
+    }
+
+    @Override
+    public void completeImportStmt_Interface(EObject model, Assignment assignment, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        ImportStmt statement = EcoreUtil2.getContainerOfType(model, ImportStmt.class);
+        if (statement != null && statement.getName() != null
+            && context.getRootModel() instanceof VariabilityUnit unit) {
+            for (Project project : unit.getProjects()) {
+                if (statement.getName().equals(project.getName())) {
+                    project.getInterfaces().stream().map(InterfaceDeclaration::getName).filter(name -> name != null)
+                        .forEach(name -> offer(context, acceptor, Images.NAME_INTERFACE, name));
+                }
+            }
+        }
+    }
+
+    @Override
+    public void completeProject_Conflicts(EObject model, Assignment assignment, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        offer(context, acceptor, Images.NAME_CONFLICTS, "conflicts <Project>;",
+            "conflicts <Project> with (version >= v1.0);");
     }
 
     @Override
     public void completeProject_Interfaces(EObject model, Assignment assignment, ContentAssistContext context,
         ICompletionProposalAcceptor acceptor) {
-        StyledString toDisplay = new StyledString("interface");
-        ICompletionProposal proposal = createCompletionProposal("interface ", toDisplay,
-            imageHelper.getImage(Images.NAME_INTERFACE), 800, context.getPrefix(), context);
-        acceptor.accept(proposal);
-    }
-
-    @Override
-    public void completeInterfaceDeclaration_Name(EObject model, Assignment assignment, ContentAssistContext context,
-        ICompletionProposalAcceptor acceptor) {
-        String proposalString = namedefinition + " {";
-        acceptor.accept(createCompletionProposal(proposalString, "interfacename",
-            imageHelper.getImage(Images.NAME_INTERFACE), context));
+        offer(context, acceptor, Images.NAME_INTERFACE, "interface <name> {\n}");
     }
 
     @Override
     public void completeInterfaceDeclaration_Exports(EObject model, Assignment assignment, ContentAssistContext context,
         ICompletionProposalAcceptor acceptor) {
-        StyledString toDisplay = new StyledString("export");
-        ICompletionProposal proposal = createCompletionProposal("export  ", toDisplay,
-            imageHelper.getImage(Images.NAME_CONFLICTS), 800, context.getPrefix(), context);
-        acceptor.accept(proposal);
+        offer(context, acceptor, Images.NAME_EXPORT, "export <name>;");
     }
 
     @Override
     public void completeExport_Names(EObject model, Assignment assignment, ContentAssistContext context,
         ICompletionProposalAcceptor acceptor) {
-        List<VariableDeclaration> dvList = getDecisionVars(context);
-        proposeVariableDeclarations(dvList, context, acceptor);
+        proposeVisibleVariables(model, context, acceptor);
+    }
+
+    /**
+     * Checks whether Xtext already dispatches a particular assignment at the caret.
+     *
+     * @param context the editor context
+     * @param feature the grammar feature
+     * @return whether the feature is present
+     */
+    private static boolean hasAssignment(ContentAssistContext context, String feature) {
+        return context.getFirstSetGrammarElements().stream().anyMatch(element ->
+            element instanceof Assignment assignment && feature.equals(assignment.getFeature()));
+    }
+
+    /**
+     * Xtext dispatches each alternative of a repeated assignment separately. Offer the shared
+     * declarations once, even if the grammar accepts several kinds of element at the caret.
+     *
+     * @param assignment the assignment being dispatched
+     * @param context the editor context
+     * @return whether this is the first applicable alternative
+     */
+    private static boolean firstAlternative(Assignment assignment, ContentAssistContext context) {
+        boolean first = true;
+        for (EObject element : context.getFirstSetGrammarElements()) {
+            if (element instanceof Assignment other && other.eContainer() == assignment.eContainer()
+                && other.getFeature().equals(assignment.getFeature())) {
+                first = other == assignment;
+                break;
+            }
+        }
+        return first;
     }
 
     @Override
     public void completeProjectContents_Elements(EObject model, Assignment assignment, ContentAssistContext context,
         ICompletionProposalAcceptor acceptor) {
-        /**
-         * extract from the ivml.xtext,
-         * 
-         * elements+=Typedef | elements+=VariableDeclaration //#> EvalFreeze |
-         * elements+=Freeze | elements+=Eval //#< EvalFreeze |
-         * elements+=ExpressionStatement //#> Compounds | elements+=AttributeTo
-         * //#< Compounds | elements+=OpDefStatement | elements+=AttrAssignment
-         */
-
-        // suggest a Typdef (could be an Enum, Compound or a typedefinition)
-        String enumString = "enum " + namedefinition + " {<Literal>};";
-        String compoundString = "compound " + namedefinition + " { }";
-        String refiningCompound = "compound " + namedefinition + " refines <ParentCompound> { }";
-        String typedefString = "typedef " + "<TypeName>" + " <Type> with (<Restrictions>); ";
-
-        StyledString toDisplay = new StyledString("enumeration");
-        acceptor.accept(createCompletionProposal(enumString, toDisplay, imageHelper.getImage(Images.NAME_ENUM), 500,
-                        context.getPrefix(), context));
-        toDisplay = new StyledString("compound");
-        acceptor.accept(createCompletionProposal(compoundString, toDisplay, imageHelper.getImage(Images.NAME_COMPOUND),
-                        490, context.getPrefix(), context));
-        toDisplay = new StyledString("refining compound");
-        acceptor.accept(createCompletionProposal(refiningCompound, toDisplay,
-                        imageHelper.getImage(Images.NAME_COMPOUND), 490, context.getPrefix(), context));
-        toDisplay = new StyledString("typedefinition");
-        acceptor.accept(createCompletionProposal(typedefString, toDisplay, imageHelper.getImage(Images.NAME_TYPEDEF),
-                        490, context.getPrefix(), context));
-
-        // suggest a Variabledeclaration
-        // var: BasicTypes
-        toDisplay = new StyledString("Integer");
-        acceptor.accept(createCompletionProposal("Integer " + namedefinition + ";", toDisplay,
-                        imageHelper.getImage(Images.NAME_VARIABLE), 500, context.getPrefix(), context));
-        toDisplay = new StyledString("Real");
-        acceptor.accept(createCompletionProposal("Real " + namedefinition + ";", toDisplay,
-                        imageHelper.getImage(Images.NAME_VARIABLE), 500, context.getPrefix(), context));
-        toDisplay = new StyledString("Boolean");
-        acceptor.accept(createCompletionProposal("Boolean " + namedefinition + ";", toDisplay,
-                        imageHelper.getImage(Images.NAME_VARIABLE), 500, context.getPrefix(), context));
-        toDisplay = new StyledString("String");
-        acceptor.accept(createCompletionProposal("String " + namedefinition + ";", toDisplay,
-                        imageHelper.getImage(Images.NAME_VARIABLE), 500, context.getPrefix(), context));
-        toDisplay = new StyledString("Constraint");
-        acceptor.accept(createCompletionProposal("Constraint " + namedefinition + ";", toDisplay,
-                        imageHelper.getImage(Images.NAME_CONSTRAINT), 480, context.getPrefix(), context));
-
-        // var: DerivedType
-        toDisplay = new StyledString("SetOf");
-        acceptor.accept(createCompletionProposal("setOf(<SetType>) <SetName>;", toDisplay,
-                        imageHelper.getImage(Images.NAME_VARIABLE), 490, context.getPrefix(), context));
-        toDisplay = new StyledString("SequenceOf");
-        acceptor.accept(createCompletionProposal("sequenceOf(<SequenceType>) <SequenceName>;", toDisplay,
-                        imageHelper.getImage(Images.NAME_VARIABLE), 490, context.getPrefix(), context));
-        toDisplay = new StyledString("RefTo");
-        acceptor.accept(createCompletionProposal("refTo(<RefType>) <RefName>;", toDisplay,
-                        imageHelper.getImage(Images.NAME_VARIABLE), 490, context.getPrefix(), context));
-        toDisplay = new StyledString("RefBy");
-        acceptor.accept(createCompletionProposal("refBy(<RefType>) <RefName>;", toDisplay,
-                        imageHelper.getImage(Images.NAME_VARIABLE), 490, context.getPrefix(), context));
-
-        // suggest a Freeze
-        toDisplay = new StyledString("Freeze");
-        acceptor.accept(createCompletionProposal("freeze {", toDisplay, imageHelper.getImage(Images.NAME_FREEZE), 490,
-                        context.getPrefix(), context));
-        // suggest an Eval
-        toDisplay = new StyledString("Eval");
-        acceptor.accept(createCompletionProposal("eval {" + implExpr + ";};", toDisplay,
-                        imageHelper.getImage(Images.NAME_EVAL), 490, context.getPrefix(), context));
-        // suggest an AttributeTo
-        toDisplay = new StyledString("AttributeTo");
-        acceptor.accept(createCompletionProposal("attribute ", toDisplay, imageHelper.getImage(Images.NAME_ATTRIBUTE),
-                        490, context.getPrefix(), context));
-        // suggest an OpDefStatement
-        toDisplay = new StyledString("OpDefStatement");
-        acceptor.accept(createCompletionProposal("def ", toDisplay,
-                        imageHelper.getImage(Images.NAME_OPERATIONDEFINITION), 490, context.getPrefix(), context));
-        // suggest AttributeAssignment
-        toDisplay = new StyledString("AttributeAssignment");
-        acceptor.accept(createCompletionProposal("assign (", toDisplay, imageHelper.getImage(Images.NAME_ATTACHMENT),
-                        490, context.getPrefix(), context));
-
-        // suggest already declared typedefs, enums and compounds
-        // suggest Typedefs (Compound, Enum, Typedef)
-        List<Typedef> tdList = getTypeDefs(context);
-        if (tdList != null) {
-            for (Typedef var : tdList) {
-                // If Typedef is a Compound
-                if (var.getTCompound() != null) {
-                    StyledString displayName = new StyledString();
-                    String varType = "compound";
-                    String varName = safeName(var.getTCompound().getName());
-                    displayName.append(varName);
-                    displayName.append(" : " + varType, StyledString.QUALIFIER_STYLER);
-
-                    acceptor.accept(createCompletionProposal(varName + " " + namedefinition + " ;", displayName,
-                                    imageHelper.getImage(Images.NAME_COMPOUND), context));
-                }
-                // If Typedef is an Enum
-                if (var.getTEnum() != null) {
-                    StyledString displayName = new StyledString();
-                    String varType = "enum";
-                    String varName = safeName(var.getTEnum().getName());
-                    displayName.append(varName);
-                    displayName.append(" : " + varType, StyledString.QUALIFIER_STYLER);
-
-                    acceptor.accept(createCompletionProposal(varName + " " + namedefinition + " ;", displayName,
-                                    imageHelper.getImage(Images.NAME_ENUM), context));
-                }
-                // If Typedef is a Typedefinition
-                if (var.getTMapping() != null) {
-                    StyledString displayName = new StyledString();
-                    String varType = "typedef";
-                    String varName = safeName(var.getTMapping().getNewType());
-                    displayName.append(varName);
-                    displayName.append(" : " + varType, StyledString.QUALIFIER_STYLER);
-
-                    acceptor.accept(createCompletionProposal(varName + " " + namedefinition + " ;", displayName,
-                                    imageHelper.getImage(Images.NAME_TYPEDEF), context));
-                }
-            }
+        if (!firstAlternative(assignment, context)) {
+            return;
         }
-
-        // propose already declared decisionvars.
-        List<VariableDeclaration> dvList = getDecisionVars(context);
-        proposeVariableDeclarations(dvList, context, acceptor);
-    }
-
-    @Override
-    public void completeFreeze_Names(EObject model, Assignment assignment, ContentAssistContext context,
-        ICompletionProposalAcceptor acceptor) {
-        List<VariableDeclaration> dvList = getDecisionVars(context);
-        proposeVariableDeclarations(dvList, context, acceptor);
-    }
-
-    @Override
-    public void completeDerivedType_Type(EObject model, Assignment assignment, ContentAssistContext context,
-        ICompletionProposalAcceptor acceptor) {
-        // suggest BasicTypes
-        acceptor.accept(createCompletionProposal("Integer)", "Integer", imageHelper.getImage(Images.NAME_VARIABLE),
-            context));
-        acceptor.accept(createCompletionProposal("Real) ", "Real", imageHelper.getImage(Images.NAME_VARIABLE),
-            context));
-        acceptor.accept(createCompletionProposal("Boolean) ", "Boolean", imageHelper.getImage(Images.NAME_VARIABLE),
-            context));
-        acceptor.accept(createCompletionProposal("String) ", "String", imageHelper.getImage(Images.NAME_VARIABLE),
-            context));
-        acceptor.accept(createCompletionProposal("Constraint) ", "Constraint",
-            imageHelper.getImage(Images.NAME_VARIABLE), context));
-
-        // suggest Typedefs (Compound, Enum, Typedef)
-        // suggestDeclaredTypeDefs(context, acceptor);
-        List<Typedef> tdList = getTypeDefs(context);
-        proposeTypedefs(tdList, context, acceptor);
-    }
-
-    @Override
-    public void completeTypedefMapping_Type(EObject model, Assignment assignment, ContentAssistContext context,
-        ICompletionProposalAcceptor acceptor) {
-        acceptor.accept(createCompletionProposal("Integer;", "Integer", imageHelper.getImage(Images.NAME_VARIABLE),
-            context));
-        acceptor.accept(createCompletionProposal("Real;", "Real", imageHelper.getImage(Images.NAME_VARIABLE), context));
-        acceptor.accept(createCompletionProposal("Boolean;", "Boolean", imageHelper.getImage(Images.NAME_VARIABLE),
-            context));
-        acceptor.accept(createCompletionProposal("String;", "String", imageHelper.getImage(Images.NAME_VARIABLE),
-            context));
-        acceptor.accept(createCompletionProposal("Constraint;", "Constraint",
-            imageHelper.getImage(Images.NAME_VARIABLE), context));
-    }
-
-    @Override
-    public void completeTypedefCompound_Super(EObject model, Assignment assignment, ContentAssistContext context,
-        ICompletionProposalAcceptor acceptor) {
-        proposeAllDeclaredCompoundsForSuper(acceptor, context);
+        offer(context, acceptor, Images.NAME_ENUM, "enum <name> {<Literal>};", "enum <name> {<Literal> = 1};");
+        offer(context, acceptor, Images.NAME_COMPOUND, "compound <name> { }", "abstract compound <name> { }",
+            "compound <name> refines <ParentCompound> { }");
+        offer(context, acceptor, Images.NAME_TYPEDEF, "typedef <name> <Type>;",
+            "typedef <name> <Type> with (<Condition>);");
+        offer(context, acceptor, Images.NAME_FREEZE, "freeze { .; }", "freeze { <name>; }",
+            "freeze { .; } but (<name> | <Condition>)");
+        offer(context, acceptor, Images.NAME_ATTRIBUTE, "attribute <Type> <name> to .;",
+            "annotate <Type> <name> to .;");
+        offer(context, acceptor, Images.NAME_OPERATIONDEFINITION, "def <Type> <name>() = <Expression>;",
+            "def static <Type> <name>() = <Expression>;", "def <Type> <name>(<Type> <Parameter>) = { <Expression>; }",
+            "@<Annotation> def <Type> <name>() = <Expression>;");
+        proposeMembers(model, context, acceptor, true);
     }
 
     @Override
     public void completeTypedefCompound_Elements(EObject model, Assignment assignment, ContentAssistContext context,
         ICompletionProposalAcceptor acceptor) {
-        // suggest a Variabledeclaration
-        // var: BasicTypes
-        StyledString toDisplay = new StyledString("Integer");
-        acceptor.accept(createCompletionProposal("Integer " + namedefinition + ";", toDisplay,
-            imageHelper.getImage(Images.NAME_VARIABLE), 500, context.getPrefix(), context));
-        toDisplay = new StyledString("Real");
-        acceptor.accept(createCompletionProposal("Real " + namedefinition + ";", toDisplay,
-            imageHelper.getImage(Images.NAME_VARIABLE), 500, context.getPrefix(), context));
-        toDisplay = new StyledString("Boolean");
-        acceptor.accept(createCompletionProposal("Boolean " + namedefinition + ";", toDisplay,
-            imageHelper.getImage(Images.NAME_VARIABLE), 500, context.getPrefix(), context));
-        toDisplay = new StyledString("String");
-        acceptor.accept(createCompletionProposal("String " + namedefinition + ";", toDisplay,
-            imageHelper.getImage(Images.NAME_VARIABLE), 500, context.getPrefix(), context));
-        toDisplay = new StyledString("Constraint");
-        acceptor.accept(createCompletionProposal("Constraint " + namedefinition + ";", toDisplay,
-            imageHelper.getImage(Images.NAME_CONSTRAINT), 480, context.getPrefix(), context));
+        if (firstAlternative(assignment, context)) {
+            proposeMembers(model, context, acceptor, true);
+        }
+    }
 
-        // var: DerivedType
-        toDisplay = new StyledString("SetOf");
-        acceptor.accept(createCompletionProposal("setOf(<SetType>) <SetName>;", toDisplay,
-            imageHelper.getImage(Images.NAME_VARIABLE), 490, context.getPrefix(), context));
-        toDisplay = new StyledString("SequenceOf");
-        acceptor.accept(createCompletionProposal("sequenceOf(<SequenceType>) <SequenceName>;", toDisplay,
-            imageHelper.getImage(Images.NAME_VARIABLE), 490, context.getPrefix(), context));
-        toDisplay = new StyledString("RefTo");
-        acceptor.accept(createCompletionProposal("refTo(<RefType>) <RefName>;", toDisplay,
-            imageHelper.getImage(Images.NAME_VARIABLE), 490, context.getPrefix(), context));
-        toDisplay = new StyledString("RefBy");
-        acceptor.accept(createCompletionProposal("refBy(<RefType>) <RefName>;", toDisplay,
-            imageHelper.getImage(Images.NAME_VARIABLE), 490, context.getPrefix(), context));
+    @Override
+    public void completeAttrAssignment_Elements(EObject model, Assignment assignment, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        if (firstAlternative(assignment, context)) {
+            proposeMembers(model, context, acceptor, false);
+        }
+    }
 
-        // suggest a Freeze
-        toDisplay = new StyledString("Freeze");
-        acceptor.accept(createCompletionProposal("freeze {", toDisplay, imageHelper.getImage(Images.NAME_FREEZE), 490,
-            context.getPrefix(), context));
-        // suggest an Eval
-        toDisplay = new StyledString("Eval");
-        acceptor.accept(createCompletionProposal("eval {" + implExpr + ";};", toDisplay,
-            imageHelper.getImage(Images.NAME_EVAL), 490, context.getPrefix(), context));
-        // suggest an AttributeTo
-        toDisplay = new StyledString("AttributeTo");
-        acceptor.accept(createCompletionProposal("attribute ", toDisplay, imageHelper.getImage(Images.NAME_ATTRIBUTE),
-            490, context.getPrefix(), context));
-        // suggest an OpDefStatement
-        toDisplay = new StyledString("OpDefStatement");
-        acceptor.accept(createCompletionProposal("def ", toDisplay,
-            imageHelper.getImage(Images.NAME_OPERATIONDEFINITION), 490, context.getPrefix(), context));
-        // suggest AttributeAssignment
-        toDisplay = new StyledString("AttributeAssignment");
-        acceptor.accept(createCompletionProposal("assign (", toDisplay, imageHelper.getImage(Images.NAME_ATTACHMENT),
-            490, context.getPrefix(), context));
+    /**
+     * Shares the alternatives common to project, compound and attribute assignment bodies.
+     *
+     * @param model the semantic context
+     * @param context the editor context
+     * @param acceptor the proposal receiver
+     * @param allowEval whether the enclosing production permits eval
+     */
+    private void proposeMembers(EObject model, ContentAssistContext context, ICompletionProposalAcceptor acceptor,
+        boolean allowEval) {
+        proposeTypes(model, context, acceptor, " <name>;");
+        offer(context, acceptor, Images.NAME_CONSTANT, "const <Type> <name> = <Value>;");
+        offer(context, acceptor, Images.NAME_ATTACHMENT, "assign (<Attribute> = <Value>) to { <Type> <name>; }");
+        if (allowEval) {
+            offer(context, acceptor, Images.NAME_EVAL, "eval { <Expression>; }");
+        }
+    }
 
-        TypedefCompound actualcomp = findTypedefCompound(context.getLastCompleteNode());
-        List<Typedef> tdList = getTypeDefs(context);
-        // search for parentcompound and propose its vars.
-        if (tdList != null && actualcomp != null) {
-            for (Typedef var : tdList) {
-                // If Typedef is a Compound
-                if (var.getTCompound() != null) {
-                    TypedefCompound listcomp = var.getTCompound();
-                    if (actualcomp.getSuper() != null) {
-                        if (actualcomp.getSuper().equals(listcomp.getName())) {
-                            SplitResult splitRes = Utils.split(listcomp.getElements());
-                            if (splitRes != null) {
-                                if (splitRes.getTypedefs() != null) {
-                                    proposeTypedefs(splitRes.getTypedefs(), context, acceptor);
-                                }
-                                if (splitRes.getVarDecls() != null) {
-                                    proposeVariableDeclarations(splitRes.getVarDecls(), context, acceptor);
-                                }
-                            }
-                        }
-                    }
+    @Override
+    public void completeFreeze_Names(EObject model, Assignment assignment, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        offer(context, acceptor, Images.NAME_FREEZE, ".");
+        proposeVisibleVariables(model, context, acceptor);
+    }
+
+    @Override
+    public void completeTypedefCompound_Super(EObject model, Assignment assignment, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        TypedefCompound current = EcoreUtil2.getContainerOfType(model, TypedefCompound.class);
+        for (EObject element : elements(model)) {
+            if (element instanceof Typedef definition && definition.getTCompound() != null) {
+                TypedefCompound parent = definition.getTCompound();
+                String name = parent.getName();
+                if (name != null && parent != current && (current == null || !current.getSuper().contains(name))) {
+                    offer(context, acceptor, Images.NAME_COMPOUND, name);
                 }
             }
         }
-        // propose declared vars of the current compound
-        if (actualcomp != null) {
-            SplitResult splitRes = Utils.split(actualcomp.getElements());
-            if (splitRes != null) {
-                if (splitRes.getTypedefs() != null) {
-                    proposeTypedefs(splitRes.getTypedefs(), context, acceptor);
-                }
-                if (splitRes.getVarDecls() != null) {
-                    proposeVariableDeclarations(splitRes.getVarDecls(), context, acceptor);
-                }
-            }
+    }
+
+    /**
+     * Reads declarations from the current unsaved project, including forward references.
+     *
+     * @param model the semantic context
+     * @return the elements of the enclosing project
+     */
+    private static List<EObject> elements(EObject model) {
+        Project project = EcoreUtil2.getContainerOfType(model, Project.class);
+        return project == null || project.getContents() == null ? List.of() : project.getContents().getElements();
+    }
+
+    /**
+     * Uses the same type grammar for declarations, nested types, parameters and operation results.
+     *
+     * @param model the semantic context
+     * @param context the editor context
+     * @param acceptor the proposal receiver
+     * @param suffix the part following the type in a declaration
+     */
+    private void proposeTypes(EObject model, ContentAssistContext context, ICompletionProposalAcceptor acceptor,
+        String suffix) {
+        for (String type : BASIC_TYPES) {
+            offer(context, acceptor, Images.NAME_VARIABLE, type + suffix);
         }
-
-        // suggest Typedefs (Compound, Enum, Typedef)
-        tdList = getTypeDefs(context);
-        if (tdList != null) {
-            for (Typedef var : tdList) {
-                // If Typedef is a Compound
-                if (var.getTCompound() != null) {
-                    StyledString displayName = new StyledString();
-                    String varType = "compound";
-                    String varName = var.getTCompound().getName();
-                    displayName.append(var.getTCompound().getName());
-                    displayName.append(" : " + varType, StyledString.QUALIFIER_STYLER);
-
-                    acceptor.accept(createCompletionProposal(varName + " " + namedefinition + " ;", displayName,
-                                    imageHelper.getImage(Images.NAME_COMPOUND), context));
-                    varName = "";
+        for (String type : DERIVED_TYPES) {
+            offer(context, acceptor, Images.NAME_VARIABLE, type + "(<Type>)" + suffix);
+        }
+        for (EObject element : elements(model)) {
+            if (element instanceof Typedef definition) {
+                String name = null;
+                if (definition.getTCompound() != null) {
+                    name = definition.getTCompound().getName();
+                } else if (definition.getTEnum() != null) {
+                    name = definition.getTEnum().getName();
+                } else if (definition.getTMapping() != null) {
+                    name = definition.getTMapping().getNewType();
                 }
-                // If Typedef is an Enum
-                if (var.getTEnum() != null) {
-                    StyledString displayName = new StyledString();
-                    String varType = "enum";
-                    String varName = var.getTEnum().getName();
-                    displayName.append(var.getTEnum().getName());
-                    displayName.append(" : " + varType, StyledString.QUALIFIER_STYLER);
-
-                    acceptor.accept(createCompletionProposal(varName + " " + namedefinition + " ;", displayName,
-                                    imageHelper.getImage(Images.NAME_ENUM), context));
-                    varName = "";
-                }
-                // If Typedef is a Typedefinition
-                if (var.getTMapping() != null) {
-                    StyledString displayName = new StyledString();
-                    String varType = "typedef";
-                    String varName = var.getTMapping().getNewType();
-                    displayName.append(var.getTMapping().getNewType());
-                    displayName.append(" : " + varType, StyledString.QUALIFIER_STYLER);
-
-                    acceptor.accept(createCompletionProposal(varName + " " + namedefinition + " ;", displayName,
-                                    imageHelper.getImage(Images.NAME_TYPEDEF), context));
-                    varName = "";
+                if (name != null) {
+                    offer(context, acceptor, Images.NAME_TYPE, name + suffix);
                 }
             }
         }
     }
 
     @Override
-    public void completeAnnotateTo_AnnotationType(EObject model, Assignment assignment, ContentAssistContext context,
+    public void complete_Type(EObject model, RuleCall ruleCall, ContentAssistContext context,
         ICompletionProposalAcceptor acceptor) {
-        // suggest basictypes
-        acceptor.accept(createCompletionProposal("Integer ", "Integer", imageHelper.getImage(Images.NAME_VARIABLE),
-            context));
-        acceptor.accept(createCompletionProposal("Real ", "Real", imageHelper.getImage(Images.NAME_VARIABLE), context));
-        acceptor.accept(createCompletionProposal("Boolean ", "Boolean", imageHelper.getImage(Images.NAME_VARIABLE),
-            context));
-        acceptor.accept(createCompletionProposal("String ", "String", imageHelper.getImage(Images.NAME_VARIABLE),
-            context));
-        acceptor.accept(createCompletionProposal("Constraint ", "Constraint",
-            imageHelper.getImage(Images.NAME_VARIABLE), context));
+        if (!hasAssignment(context, "elements")) {
+            proposeTypes(model, context, acceptor, "");
+        }
+    }
 
-        // suggest Typedefs (Compound, Enum, Typedef)
-        // suggestDeclaredTypeDefs(context, acceptor);
-        List<Typedef> tdList = getTypeDefs(context);
-        proposeTypedefs(tdList, context, acceptor);
+    @Override
+    public void complete_TypedefConstraint(EObject model, RuleCall ruleCall, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        offer(context, acceptor, Images.NAME_CONSTRAINT, "with (<Condition>)");
     }
 
     @Override
     public void completeAnnotateTo_AnnotationDecl(EObject model, Assignment assignment, ContentAssistContext context,
         ICompletionProposalAcceptor acceptor) {
-        String attrdecl = namedefinition + " = ";
-        acceptor.accept(createCompletionProposal(attrdecl, "declare attribute",
-            imageHelper.getImage(Images.NAME_ATTRIBUTE), context));
+        offer(context, acceptor, Images.NAME_ATTRIBUTE, "<name> to .;", "<name> = <Value> to <Target>;");
     }
 
     @Override
     public void completeAnnotateTo_Names(EObject model, Assignment assignment, ContentAssistContext context,
         ICompletionProposalAcceptor acceptor) {
-        String projectName = getProjectName(context);
-        if (projectName != null) {
-            acceptor.accept(createCompletionProposal(projectName + ";", projectName,
-                imageHelper.getImage(Images.NAME_PROJECT), context));
-            acceptor.accept(createCompletionProposal(".;", "this project",
-                imageHelper.getImage(Images.NAME_PROJECT), context));
+        Project project = EcoreUtil2.getContainerOfType(model, Project.class);
+        if (project != null && project.getName() != null) {
+            offer(context, acceptor, Images.NAME_PROJECT, project.getName());
         }
-    }
-
-    @Override
-    public void completeOpDefStatement_Result(EObject model, Assignment assignment, ContentAssistContext context,
-        ICompletionProposalAcceptor acceptor) {
-        // suggest BasicTypes
-        acceptor.accept(createCompletionProposal("Integer ", "Integer", imageHelper.getImage(Images.NAME_VARIABLE),
-            context));
-        acceptor.accept(createCompletionProposal("Real ", "Real", imageHelper.getImage(Images.NAME_VARIABLE), context));
-        acceptor.accept(createCompletionProposal("Boolean ", "Boolean", imageHelper.getImage(Images.NAME_VARIABLE),
-            context));
-        acceptor.accept(createCompletionProposal("String ", "String", imageHelper.getImage(Images.NAME_VARIABLE),
-            context));
-        acceptor.accept(createCompletionProposal("Constraint ", "Constraint",
-            imageHelper.getImage(Images.NAME_VARIABLE), context));
-        // suggest derivedTypes?
+        if (!",".equals(context.getLastCompleteNode().getText())) {
+            offer(context, acceptor, Images.NAME_PROJECT, ".");
+        }
+        proposeVisibleVariables(model, context, acceptor);
     }
 
     @Override
     public void completeOpDefStatement_Id(EObject model, Assignment assignment, ContentAssistContext context,
         ICompletionProposalAcceptor acceptor) {
-        acceptor.accept(createCompletionProposal(namedefinition + " (", "namedefinition",
-            imageHelper.getImage(Images.NAME_OPERATIONDEFINITION), context));
+        offer(context, acceptor, Images.NAME_OPERATIONDEFINITION, "<name>() = <Expression>;");
     }
 
     @Override
     public void completeOpDefStatement_Param(EObject model, Assignment assignment, ContentAssistContext context,
         ICompletionProposalAcceptor acceptor) {
-        // suggest Basictypes
-        acceptor.accept(createCompletionProposal("Integer " + namedefinition + ") = ", "Integer",
-                        imageHelper.getImage(Images.NAME_VARIABLE), context));
-        acceptor.accept(createCompletionProposal("Real " + namedefinition + ") = ", "Real",
-                        imageHelper.getImage(Images.NAME_VARIABLE), context));
-        acceptor.accept(createCompletionProposal("Boolean " + namedefinition + ") = ", "Boolean",
-                        imageHelper.getImage(Images.NAME_VARIABLE), context));
-        acceptor.accept(createCompletionProposal("String " + namedefinition + ") = ", "String",
-                        imageHelper.getImage(Images.NAME_VARIABLE), context));
-        acceptor.accept(createCompletionProposal("Constraint " + namedefinition + ") = ", "Constraint",
-                        imageHelper.getImage(Images.NAME_VARIABLE), context));
-
-        // suggest Typedefs (Compound, Enum, Typedef)
-        // suggestDeclaredTypeDefs(context, acceptor);
-        List<Typedef> tdList = getTypeDefs(context);
-        proposeTypedefs(tdList, context, acceptor);
-    }
-
-    @Override
-    public void completeOpDefStatement_Impl(EObject model, Assignment assignment, ContentAssistContext context,
-        ICompletionProposalAcceptor acceptor) {
-        acceptor.accept(createCompletionProposal(implExpr + ";", "ImplicationExpression",
-            imageHelper.getImage(Images.NAME_CONSTRAINT), context));
+        proposeTypes(model, context, acceptor, " <name>");
+        offer(context, acceptor, Images.NAME_VARIABLE, "<Type> <name> = <Value>");
     }
 
     @Override
     public void completeAttrAssignment_Parts(EObject model, Assignment assignment, ContentAssistContext context,
         ICompletionProposalAcceptor acceptor) {
-        boolean showed = false;
-        List<AnnotateTo> attList = getAttributes(context);
-        if (attList != null) {
-            for (AnnotateTo var : attList) {
-                if (var.getAnnotationDecl().getName() != null) {
-                    StyledString displayName = new StyledString();
-                    String varType = ModelUtility.stringValue(var.getAnnotationType());
-                    String varName = var.getAnnotationDecl().getName();
-                    displayName.append(var.getAnnotationDecl().getName());
-                    displayName.append(" : " + varType, StyledString.QUALIFIER_STYLER);
-                    acceptor.accept(createCompletionProposal(varName + " = ", displayName,
-                                    imageHelper.getImage(Images.NAME_ATTRIBUTE), context));
-                    showed = true;
+        for (EObject element : elements(model)) {
+            if (element instanceof AnnotateTo attribute && attribute.getAnnotationDecl() != null) {
+                String name = attribute.getAnnotationDecl().getName();
+                if (name != null) {
+                    offer(context, acceptor, Images.NAME_ATTRIBUTE, name + " = ");
                 }
             }
-        }
-        if (!showed) {
-            acceptor.accept(createCompletionProposal("", "define an attribute first",
-                            imageHelper.getImage(Images.NAME_VARIABLE), context));
         }
     }
 
     @Override
-    public void completeVariableDeclarationPart_Name(EObject model, Assignment assignment, ContentAssistContext context,
+    public void completeExpressionAccess_Name(EObject model, Assignment assignment, ContentAssistContext context,
         ICompletionProposalAcceptor acceptor) {
-        acceptor.accept(createCompletionProposal("", "declare a name", imageHelper.getImage(Images.NAME_VARIABLE),
-            context));
+        if (model instanceof ExpressionAccess access && access.eContainer() instanceof PrimaryExpression primary
+            && primary.getLit() != null && primary.getLit().getVal() != null) {
+            var receiver = primary.getLit().getVal().getQValue();
+            if (receiver != null) {
+                String name = Utils.getQualifiedNameString(receiver);
+                for (EObject element : elements(model)) {
+                    if (element instanceof Typedef definition && definition.getTEnum() != null
+                        && name.equals(definition.getTEnum().getName())) {
+                        proposeLiterals(definition.getTEnum(), "", context, acceptor);
+                        return;
+                    }
+                }
+            }
+        }
+        super.completeExpressionAccess_Name(model, assignment, context, acceptor);
+    }
+
+    /**
+     * Matches the literal name even when an initializer also needs its enum qualifier.
+     *
+     * @param enumeration the editor's enum declaration
+     * @param qualifier the qualifier to insert, empty after an explicit access
+     * @param context the editor context
+     * @param acceptor the proposal receiver
+     */
+    private void proposeLiterals(TypedefEnum enumeration, String qualifier, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        for (TypedefEnumLiteral literal : enumeration.getLiterals()) {
+            String name = literal.getName();
+            if (name != null && context.getMatcher().isCandidateMatchingPrefix(name, context.getPrefix())) {
+                StyledString label = new StyledString(name + " : " + enumeration.getName());
+                acceptor.accept(super.doCreateProposal(qualifier + name, label,
+                    imageHelper.getImage(Images.NAME_ENUM_LITERAL), 800, context));
+            }
+        }
+    }
+
+    @Override
+    public void completeLiteral_Val(EObject model, Assignment assignment, ContentAssistContext context,
+        ICompletionProposalAcceptor acceptor) {
+        if (hasAssignment(context, "default")) {
+            return;
+        }
+        super.completeLiteral_Val(model, assignment, context, acceptor);
+        proposeExpressions(model, context, acceptor);
+        if (model instanceof Eval && "{".equals(context.getLastCompleteNode().getText())) {
+            offer(context, acceptor, Images.NAME_EVAL, "eval { <Expression>; }");
+        }
+    }
+
+    /**
+     * Completes expression starters in the runtime parser's expression contexts.
+     *
+     * @param model the semantic context
+     * @param context the editor context
+     * @param acceptor the proposal receiver
+     */
+    private void proposeExpressions(EObject model, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+        offer(context, acceptor, Images.NAME_CONSTANT, "true", "false", "null");
+        offer(context, acceptor, Images.NAME_CONSTRAINT, "refBy(<Expression>)", "not <Expression>",
+            "if <Condition> then <Then> else <Else> endif");
+        if (EcoreUtil2.getContainerOfType(model, TypedefCompound.class) != null) {
+            offer(context, acceptor, Images.NAME_VARIABLE, "self");
+        }
+        for (EObject element : elements(model)) {
+            if (element instanceof OpDefStatement operation && operation.getId() != null) {
+                StringJoiner arguments = new StringJoiner(", ", operation.getId() + "(", ")");
+                if (operation.getParam() != null) {
+                    operation.getParam().getList().stream().filter(param -> param.getId() != null)
+                        .forEach(param -> arguments.add("<" + param.getId() + ">"));
+                }
+                offer(context, acceptor, Images.NAME_OPERATION, arguments.toString());
+            }
+        }
     }
 
     @Override
     public void completeVariableDeclarationPart_Default(EObject model, Assignment assignment,
         ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-        String type = getInitializerType(model, context);
+        proposeExpressions(model, context, acceptor);
+        offer(context, acceptor, Images.NAME_CONSTRAINT, "let <Type> <name> = <Value> in <Expression>");
+        VariableDeclaration declaration = EcoreUtil2.getContainerOfType(model, VariableDeclaration.class);
+        Type type = declaration == null ? null : declaration.getType();
+        INode node = type == null ? null : NodeModelUtils.getNode(type);
+        String name = node == null ? ProposalProviderUtilities.findDeclarationType(context.getViewer().getDocument(),
+            context.getReplaceRegion().getOffset() - 1) : NodeModelUtils.getTokenText(node);
         if (!proposeVisibleVariables(model, context, acceptor)) {
-            proposeDecisionVariablesToAssign(type, type, context, acceptor);
+            proposeFunctions(name, context, acceptor);
         }
-        proposeEnumsToAssign(type, context, acceptor);
-        autocompleteCompoundAssign(context, acceptor);
-        proposeDerivedTypesToAssign(context, acceptor);
+        if (name.startsWith("setOf(") || name.startsWith("sequenceOf(")) {
+            offer(context, acceptor, Images.NAME_VARIABLE, "{ <Value> }");
+        }
+        for (EObject element : elements(model)) {
+            if (element instanceof Typedef definition) {
+                proposeInitializer(name, definition, context, acceptor);
+            }
+        }
     }
 
     /**
-     * Finds the declared type of the variable being initialized.
+     * Inserts only the value. The surrounding declaration owns the semicolon.
      *
-     * @param model the semantic context of the initializer
-     * @param context the completion context
-     * @return the type's spelling in the editor
+     * @param type the expected type
+     * @param definition a local type definition
+     * @param context the editor context
+     * @param acceptor the proposal receiver
      */
-    private static String getInitializerType(EObject model, ContentAssistContext context) {
-        if (model instanceof VariableDeclarationPart part && part.eContainer() instanceof VariableDeclaration parent) {
-            Type type = parent.getType();
-            INode node = type == null ? null : NodeModelUtils.getNode(type);
-            if (node != null) {
-                return NodeModelUtils.getTokenText(node);
-            }
-        }
-        IDocument document = context.getViewer().getDocument();
-        return findDeclarationType(document, context.getReplaceRegion().getOffset() - 1);
-    }
-    
-
-    /**
-     * proposes operations for operationcalls of an element (like String s.).
-     * 
-     * @param model
-     *            objectmodel
-     * @param assignment
-     *            Assignment
-     * @param acceptor
-     *            CompletionProposalAcceptor
-     * @param context
-     *            ContentAssistContext
-     */
-    // this is now done in ExpressionProposalProvider based on IDatatype
-    /*
-     * public void completeCall_Call(EObject model, Assignment assignment,
-     * ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-     * System.out.println("CALLMETHOD"); List<StyledString> propList =
-     * proposeOperationsForType(context.getLastCompleteNode()); if
-     * (!isEmpty(propList)) { for (StyledString display : propList) { String
-     * toEditor = display.getString().substring(0,
-     * display.getString().indexOf(":") - 1); ICompletionProposal proposal =
-     * createCompletionProposal(toEditor, display,
-     * imageHelper.getImage(Images.NAME_OPERATION), context);
-     * acceptor.accept(proposal); } } }
-     */
-
-    /**
-     * Leave empty to remove standard proposals.
-     */
-    public void completeKeyword(Keyword keyword, ContentAssistContext contentAssistContext,
+    private void proposeInitializer(String type, Typedef definition, ContentAssistContext context,
         ICompletionProposalAcceptor acceptor) {
-    }
-
-    /**
-     * Get the projectname.
-     * 
-     * @param context
-     *            ContentAssistContext
-     * @return name of the project as <code>String</code>. Maybe <b>null</b>.
-     */
-    private String getProjectName(ContentAssistContext context) {
-        String result = null;
-        Project project = findProject(context.getCurrentNode());
-        if (null != project && null != project.getName()) {
-            result = project.getName();
+        if (definition.getTEnum() != null && type.equals(definition.getTEnum().getName())) {
+            proposeLiterals(definition.getTEnum(), type + ".", context, acceptor);
         }
-        return result;
-    }
-
-    /**
-     * Get all Typedefs. Includes Enums, Compounds, Typedefinition
-     * 
-     * @param context
-     *            ContentAssistContext
-     * @return <code>List&lt;Typedef&gt;</code> with all Typedef-declarations.
-     *         Maybe <b>null</b>.
-     */
-    private List<Typedef> getTypeDefs(ContentAssistContext context) {
-
-        List<Typedef> result = null;
-
-        Project project = findProject(context.getCurrentNode());
-        SplitResult splitRes = Utils.split(project.getContents().getElements());
-        if (null != project && null != splitRes) {
-            if (!isEmpty(splitRes.getTypedefs())) {
-                result = splitRes.getTypedefs();
+        TypedefCompound compound = definition.getTCompound();
+        if (compound != null && type.equals(compound.getName())) {
+            StringJoiner fields = new StringJoiner(", ", "{ ", " }");
+            for (String field : new IvmlCompletionScope(compound).members(compound).keySet()) {
+                fields.add(field + " = <Value>");
             }
+            offer(context, acceptor, Images.NAME_COMPOUND, fields.toString());
         }
-        return result;
     }
 
     /**
-     * searches for the TypedefCompound-object by its name.
-     * 
-     * @param name
-     *            the name of the compound as a String
-     * @param context
-     *            ContentAssistContext
-     * @return <code>TypedefCompound</code> of the searched name, Maybe
-     *         <b>null</b>.
+     * Completes built-in functions by result type when no source variables are available.
+     *
+     * @param result the requested return type
+     * @param context the editor context
+     * @param acceptor the proposal receiver
      */
-    private TypedefCompound getCompoundDeclarationByName(String name, ContentAssistContext context) {
-        TypedefCompound result = null;
-        List<Typedef> allDefs = getTypeDefs(context);
-        if (!isEmpty(allDefs)) {
-            for (Typedef def : allDefs) {
-                if (def.getTCompound() != null) {
-                    if (def.getTCompound().getName().equals(name)) {
-                        result = def.getTCompound();
+    private void proposeFunctions(String result, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+        Set<String> calls = new LinkedHashSet<>();
+        for (String name : List.of("Integer", "Real", "Boolean", "String", "Meta", "Any", "Container", "Set",
+            "Sequence", "Compound", "Derived", "Enum", "OrderedEnum", "Reference")) {
+            IDatatype type = TypeMapper.getType(name);
+            if (type != null) {
+                for (int i = 0; i < type.getOperationCount(); i++) {
+                    Operation operation = type.getOperation(i);
+                    if (operation != null && "FUNCTION_CALL".equals(operation.getFormattingHint().toString())
+                        && result.equals(operation.getReturns().getName())) {
+                        calls.add(functionCall(operation));
                     }
                 }
             }
         }
-        return result;
+        offer(context, acceptor, Images.NAME_OPERATION, calls.toArray(String[]::new));
     }
 
     /**
-     * searches for the TypedefCompound-objects by given names.
-     * 
-     * @param names
-     *            the names of the compounds as a Strings
-     * @param context
-     *            ContentAssistContext
-     * @return <code>TypedefCompound</code> of the searched names, individuals
-     *         maybe <b>null</b>.
+     * Formats arguments as values rather than parameter declarations.
+     *
+     * @param operation the function
+     * @return the call template
      */
-    private List<TypedefCompound> getCompoundDeclarationsByNames(List<String> names, ContentAssistContext context) {
-        List<TypedefCompound> result = new ArrayList<TypedefCompound>();
-        for (String name : names) {
-            result.add(getCompoundDeclarationByName(name, context));
+    private String functionCall(Operation operation) {
+        StringJoiner arguments = new StringJoiner(", ", operation.getName() + "(", ")");
+        for (int i = 0; i < operation.getParameterCount(); i++) {
+            arguments.add("<parameter" + i + ">");
         }
-        return result;
+        return arguments.toString();
+    }
+
+    @Override
+    public void completeKeyword(Keyword keyword, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
+        // Structural keywords without their own assignment complement the declaration templates.
+        if (List.of("refines", "with", "static", "to", "but", "then", "else", "endif", "in", "and", "or",
+            "xor", "implies", "iff").contains(keyword.getValue())) {
+            super.completeKeyword(keyword, context, acceptor);
+        }
     }
 
     /**
-     * Get all DecisionVariables.
-     * 
-     * @param context
-     *            ContentAssistContext
-     * @return <code>List&lt;VariableDeclaration&gt;</code> with all
-     *         <code>VariableDeclaration</code> inside of the project. Maybe
-     *         <b>null</b>.
-     */
-    private List<VariableDeclaration> getDecisionVars(ContentAssistContext context) {
-        /*
-         * If we declare our variables like: Integer var1,var2,var3; we have to
-         * check the VariableDeclarationPart. Otherwise I would only get the
-         * name of the first variable. Thats why I return the complete
-         * VariableDeclaration.
-         */
-
-        List<VariableDeclaration> result = null;
-        Project project = findProject(context.getCurrentNode());
-        if (project != null && project.getContents() != null && project.getContents().getElements() != null
-                        && !isEmpty(project.getContents().getElements())) {
-            SplitResult splitRes = Utils.split(project.getContents().getElements());
-            if (splitRes != null && !isEmpty(splitRes.getVarDecls())) {
-                result = splitRes.getVarDecls();
-            }
-        }
-        return result;
-    }
-
-    /**
-     * searches for VariableDeclarations by a specific type.
-     * 
-     * @param type
-     *            the type of the variable, as <code>String</code>
-     * @param context
-     *            ContentAssistContext
-     * @return <code>List&lt;VariableDeclaration&gt;</code> with every
-     *         <code>VariableDeclaration</code>, which has the the specific
-     *         type, given by the parameter. Maybe <b>null</b>.
-     */
-    private List<VariableDeclaration> getDecisionVarsForType(String type, ContentAssistContext context) {
-        List<VariableDeclaration> result = null;
-        Project project = findProject(context.getCurrentNode());
-        if (project != null && project.getContents() != null && project.getContents().getElements() != null
-                        && !isEmpty(project.getContents().getElements())) {
-            SplitResult splitRes = Utils.split(project.getContents().getElements());
-            if (splitRes != null) {
-                // check declared DecisionVars
-                if (!isEmpty(splitRes.getVarDecls())) {
-                    List<VariableDeclaration> allVars = splitRes.getVarDecls();
-                    result = new ArrayList<VariableDeclaration>();
-                    for (VariableDeclaration var : allVars) {
-                        if (var.getType() != null && var.getType() != null) {
-                            // VariableDeclaration-object != null
-                            if (var.getType().getType() != null && var.getType().getType().getType() != null) {
-                                // variable has a basic-type
-                                String varTypeBasic = var.getType().getType().getType();
-                                if (varTypeBasic.equals(type)) {
-                                    result.add(var);
-                                }
-                            } else {
-                                // variable has an advanced-type
-                                if (var.getType().getId() != null) {
-                                    String varTypeAdvanced = Utils.getQualifiedNameString(var.getType().getId());
-                                    if (varTypeAdvanced.equals(type)) {
-                                        result.add(var);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if (isEmpty(result)) {
-            result = null;
-        }
-        return result;
-    }
-
-    /**
-     * searches for the <code>VariableDeclaration</code> of derived-type
-     * variables, like a setOf(Type)
-     * 
-     * @param derivedType
-     *            the type of the variable (setOf(), sequenceOf(), or refTo()).
-     * @param type
-     *            the type, which is used by the derivedType (exp:
-     *            setOf(Integer), Integer would be the type.).
-     * @param context
-     *            ContentAssistContext
-     * @return <code>List&lt;VariableDeclaration&gt;</code> with all
-     *         <code>VariableDeclaration</code>'s which have DerivedTypes. Maybe
-     *         <b>null</b>.
-     */
-    private List<VariableDeclaration> getDerivedVarsForType(String derivedType, String type,
-                    ContentAssistContext context) {
-        List<VariableDeclaration> result = null;
-        Project project = findProject(context.getCurrentNode());
-        if (project != null && project.getContents() != null && project.getContents().getElements() != null
-                        && !isEmpty(project.getContents().getElements())) {
-            SplitResult splitRes = Utils.split(project.getContents().getElements());
-            if (splitRes != null) {
-                // check declared DecisionVars
-                if (!isEmpty(splitRes.getVarDecls())) {
-                    List<VariableDeclaration> allVars = splitRes.getVarDecls();
-                    result = new ArrayList<VariableDeclaration>();
-                    for (VariableDeclaration var : allVars) {
-                        if (var.getType() != null && var.getType().getDerived() != null
-                                        && var.getType().getDerived().getOp() != null) {
-                            DerivedType derivedTypeObject = var.getType().getDerived();
-                            String tempDerivedType = derivedTypeObject.getOp();
-                            String innerTypeString = "";
-                            if (derivedTypeObject.getType() != null) {
-                                Type innerTypeOfDerivedType = derivedTypeObject.getType();
-                                if (innerTypeOfDerivedType.getId() != null) {
-                                    innerTypeString = Utils.getQualifiedNameString(innerTypeOfDerivedType.getId());
-                                }
-                                if (innerTypeOfDerivedType.getType() != null) {
-                                    innerTypeString = innerTypeOfDerivedType.getType().getType();
-                                }
-                            }
-                            // check collected information and add variable to
-                            // the resultlist, if it matches
-                            if (tempDerivedType.equals(derivedType) && innerTypeString.equals(type)) {
-                                result.add(var);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if (isEmpty(result)) {
-            result = null;
-        }
-        return result;
-    }
-
-    /**
-     * Get all AttributeTo statements to extract the names for example.
-     * 
-     * @param context
-     *            ContentAssistContext
-     * @return <code>List&lt;AttributeTo&gt;</code> with all <code>AttributeTo</code>
-     *         Statements. Maybe <b>null</b>.
-     */
-    private List<AnnotateTo> getAttributes(ContentAssistContext context) {
-
-        List<AnnotateTo> result = null;
-        Project project = findProject(context.getCurrentNode());
-        if (project != null && project.getContents() != null && project.getContents().getElements() != null
-                        && !isEmpty(project.getContents().getElements())) {
-            SplitResult splitRes = Utils.split(project.getContents().getElements());
-            if (splitRes != null && !isEmpty(splitRes.getAttrs())) {
-                result = splitRes.getAttrs();
-            }
-        }
-        return result;
-    }
-
-    /**
-     * Returns all operations for all registered types in the IVML_DATATYPES
-     * Array.
-     * 
-     * @return <code>List&lt;Operation&gt;</code> with all operations. Maybe
-     *         <b>null</b>.
-     */
-    private List<Operation> getAllOperationsCleaned() {
-        List<Operation> result = null;
-        boolean listInit = false;
-        for (String type : IVML_DATATYPES) {
-            if (TypeMapper.getType(type) != null && TypeMapper.getType(type).getOperationCount() > 0) {
-                if (!listInit) {
-                    result = new ArrayList<Operation>();
-                    listInit = true;
-                }
-                for (int i = 0; i < TypeMapper.getType(type).getOperationCount(); i++) {
-                    Operation op = TypeMapper.getType(type).getOperation(i);
-                    if (op != null) {
-                        result.add(op);
-                    }
-                }
-            }
-        }
-        return result;
-    }
-
-    /**
-     * Searches for a compoundstatement from inside to outside
-     * 
-     * @param node
-     *            the last complete node
-     * @return <code>TypedefCompoundImpl</code>, maybe <b>null</b>
+     * Finds the compound enclosing a syntax node.
+     *
+     * @param node the starting node
+     * @return the compound, or null outside a compound
      */
     protected TypedefCompoundImpl getCompound(INode node) {
-        TypedefCompoundImpl result = null;
-        if (node.getSemanticElement() instanceof TypedefCompoundImpl) {
-            result = (TypedefCompoundImpl) node.getSemanticElement();
-        } else {
-            INode parentnode = node.getParent();
-            result = getCompound(parentnode);
-        }
-        return result;
+        TypedefCompound compound = node == null ? null : findTypedefCompound(node);
+        return compound instanceof TypedefCompoundImpl result ? result : null;
     }
 
     /**
-     * Returns all Operations with a specific return type
-     * 
-     * @param type
-     *            the returntype, you want.
-     * @return <code>List&lt;StyledString&gt;</code> with all operations, ready to
-     *         propose. Maybe <b>null</b>.
-     */
-    private List<StyledString> getOperationsForReturnType(String type) {
-        List<StyledString> result = null;
-        List<Operation> operationList = getAllOperationsCleaned();
-        if (!isEmpty(operationList)) {
-            result = new ArrayList<StyledString>();
-            for (Operation operation : operationList) {
-                if (getOperationType("FUNCTION_CALL", operation)) {
-                    if (operation.getReturns().getName().equals(type)) {
-                        StyledString display = new StyledString();
-                        String name = operation.getName();
-                        boolean hasParameter = false;
-                        display.append(name + "(");
-                        // setup parameters
-                        if (operation.getParameterCount() > 0) {
-                            for (int i = 0; i < operation.getParameterCount(); i++) {
-                                IDatatype parameter = operation.getParameterType(i);
-                                if (parameter != null && parameter.getName() != null && parameter.getType() != null
-                                                && parameter.getType().getName() != null) {
-                                    String paramName = "parameter" + i;
-                                    String paramType = parameter.getType().getName();
-                                    display.append(paramType + " " + paramName + ", ");
-                                }
-                            }
-                            hasParameter = true;
-                        }
-                        if (hasParameter) {
-                            String tempdisplay = display.getString();
-                            tempdisplay = tempdisplay.substring(0, tempdisplay.length() - 2);
-                            display = new StyledString();
-                            display.append(tempdisplay);
-                        }
-                        display.append(")");
-                        display.append(" : " + operation.getReturns());
-                        result.add(display);
-                    }
-                }
-            }
-        }
-
-        return result;
-    }
-
-    /**
-     * Returns the type of the variable, which is used for a Call
-     * (dot-notation).
-     * 
-     * @param the
-     *            last complete node.
-     * @return <code>String</code> of the Type. Maybe <b>null</b>.
-     */
-    // this is now done in ExpressionProposalProvider based on IDatatype
-    /*
-     * private String getTypeOfCallContext(INode node) { String result = null;
-     * if (node != null) { String varName = getContextVariableName(node);
-     * System.out.println("getTypeOfCallContext_varName: " + varName); if
-     * (varName != null && !varName.isEmpty()) { // now while we have the name
-     * of the variable, we need the VariableDeclaration-object for that name //
-     * so we can find out the type Project project = findProject(node); result =
-     * getVariableType(varName, project); if (result == null) { //maybe Call
-     * inside of a compoundstatement TypedefCompoundImpl compound =
-     * getCompound(node); result = getVariableType(varName, compound); } } }
-     * return result; }
-     */
-
-    /**
-     * Searches for the type of the given variablename inside of the
-     * compoundstatement.
-     * 
-     * @param variableName
-     * @param compound
-     * @return the variabletype, maybe <b>null</b>
-     */
-    // this is now done in ExpressionProposalProvider based on IDatatype
-    /*
-     * private String getVariableType(String variableName, TypedefCompoundImpl
-     * compound) { String result = null; if (compound != null) { for (EObject
-     * eObject : compound.getElements()) { VariableDeclaration var =
-     * (VariableDeclaration) eObject; if (var != null) { for
-     * (VariableDeclarationPart varDeclPart : var.getDecls()) { if
-     * (variableName.equals(varDeclPart.getName())) { if (var.getType() != null)
-     * {
-     * 
-     * if (var.getType().getType() != null && var.getType().getType().getType()
-     * != null) { // variable has a basic-type result =
-     * var.getType().getType().getType(); } if (var.getType().getId() != null) {
-     * // variable has an advanced-type result =
-     * Utils.getQualifiedNameString(var.getType().getId()); } if
-     * (var.getType().getDerived() != null) { // variable has a derived type }
-     * 
-     * } } } } } } return result; }
-     */
-
-    /**
-     * Searches for the type of the given variablename inside of the project.
-     * 
-     * @param variableName
-     * @param project
-     * @return the variabletype, maybe <b>null</b>
-     */
-    // this is now done in ExpressionProposalProvider based on IDatatype
-    /*
-     * private String getVariableType(String variableName, Project project) {
-     * String result = null; if (project != null) { for (EObject eObject :
-     * project.getContents().getElements()) { if (eObject instanceof
-     * VariableDeclaration) { VariableDeclaration var = (VariableDeclaration)
-     * eObject; if (var != null) { for (VariableDeclarationPart varDeclPart :
-     * var.getDecls()) { if (variableName.equals(varDeclPart.getName())) { if
-     * (var.getType() != null) {
-     * 
-     * if (var.getType().getType() != null && var.getType().getType().getType()
-     * != null) { // variable has a basic-type result =
-     * var.getType().getType().getType(); } if (var.getType().getId() != null) {
-     * // variable has an advanced-type result =
-     * Utils.getQualifiedNameString(var.getType().getId()); } if
-     * (var.getType().getDerived() != null) { // variable has a derived type }
-     * 
-     * } } } } } } } return result; }
-     */
-
-    /**
-     * Returns the name of the variable during a call (dot-notation).
-     * 
-     * @param node
-     *            the last complete node
-     * @return <code>String</code> of the name. Maybe <b> null </b>.
+     * Returns the receiver text without a trailing access separator.
+     *
+     * @param node the current node
+     * @return the receiver name
      */
     protected String getContextVariableName(INode node) {
-        String result = null;
-        if (node != null) {
-            result = node.getText();
-            result = result.trim();
-            if (result.equals(".")) {
-                result = getContextVariableName(node.getParent());
-            }
+        String result = node == null ? "" : node.getText().trim();
+        if (".".equals(result)) {
+            result = getContextVariableName(node.getParent());
         }
-        if (result.contains(".")) {
-            result = result.substring(0, result.length() - 1);
-        }
-
-        return result;
+        return result.endsWith(".") ? result.substring(0, result.length() - 1) : result;
     }
-
-    /**
-     * Returns all operations for a specific type.
-     * 
-     * @param type
-     * @return <code>List<Operation></code> with all operations for the specific
-     *         type. Maybe <b>null</b>.
-     */
-    // this is now done in ExpressionProposalProvider based on IDatatype
-    // including user-defined types not given in
-    // TypeMapper (other purpose!)
-    /*
-     * private List<Operation> getAllOperationsForType(String type) {
-     * List<Operation> result = null; if (TypeMapper.getType(type) != null &&
-     * TypeMapper.getType(type).getOperationCount() > 0) { result = new
-     * ArrayList<Operation>(); for (int i = 0; i <
-     * TypeMapper.getType(type).getOperationCount(); i++) { Operation op =
-     * TypeMapper.getType(type).getOperation(i); if (op != null) {
-     * result.add(op); } } } return result; }
-     */
-
-    /**
-     * Returns the <code>VariableDeclaration</code> of a variable while
-     * assigning something to it.
-     * 
-     * @param node
-     *            the last complete node.
-     * @return <code>VariableDeclarationImpl</code> of the variable. Maybe
-     *         <b>null</b>.
-     */
-    private VariableDeclarationImpl getVarDeclAtDeclarationPart(INode node) {
-        VariableDeclarationImpl result = null;
-        if (node != null) {
-            if (node.getSemanticElement() instanceof VariableDeclarationImpl) {
-                result = (VariableDeclarationImpl) node.getSemanticElement();
-            } else {
-                result = getVarDeclAtDeclarationPart(node.getParent());
-            }
-        }
-        return result;
-    }
-
-    /**
-     * Returns if the given operation type matches to the given operation.
-     * 
-     * @param operationType the operation type
-     * @param operation the operation
-     * @return <b>true</b> if it matches, <b>false</b> otherwise.
-     */
-    private boolean getOperationType(String operationType, Operation operation) {
-        boolean result = false;
-        String opType = operation.getFormattingHint().toString();
-        if (opType.equals(operationType)) {
-            result = true;
-        }
-        return result;
-    }
-
-    /** 
-     * Proposes DerivedType-variables (exp: setOf(Type)) to assign.
-     * 
-     * @param context <code>ContentAssistContext</code>
-     * @param acceptor <code>ICompletionProposalAcceptor</code>
-     */
-    private void proposeDerivedTypesToAssign(ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-        VariableDeclarationImpl vardeclImpl = getVarDeclAtDeclarationPart(context.getLastCompleteNode());
-        if (vardeclImpl != null && vardeclImpl.getType() != null && vardeclImpl.getType().getDerived() != null) {
-            DerivedType derivedType = vardeclImpl.getType().getDerived();
-            String operationType = derivedType.getOp();
-            String type = "";
-            if (derivedType.getType() != null && derivedType.getType().getId() != null) {
-                type = Utils.getQualifiedNameString(derivedType.getType().getId());
-            }
-            if (derivedType.getType() != null && derivedType.getType().getType() != null) {
-                type = derivedType.getType().getType().getType();
-            }
-            List<VariableDeclaration> proposeList = getDerivedVarsForType(operationType, type, context);
-            if (proposeList != null) {
-                // filter itself
-                String varName = vardeclImpl.getDecls().get(0).getName();
-                int toRemove = -1;
-                for (int i = 0; i <= proposeList.size() - 1; i++) {
-                    VariableDeclaration var = proposeList.get(i);
-                    for (VariableDeclarationPart varPart : var.getDecls()) {
-                        if (varName.equals(varPart.getName())) {
-                            toRemove = i;
-                            break;
-                        }
-                    }
-                }
-                if (toRemove != -1) {
-                    proposeList.remove(toRemove);
-                }
-                proposeVariableDeclarations(proposeList, context, acceptor);
-            }
-            proposeList = getDecisionVarsForType(type, context);
-            if (proposeList != null) {
-                // filter itself
-                String varName = vardeclImpl.getDecls().get(0).getName();
-                int toRemove = -1;
-                for (int i = 0; i <= proposeList.size() - 1; i++) {
-                    VariableDeclaration var = proposeList.get(i);
-                    for (VariableDeclarationPart varPart : var.getDecls()) {
-                        if (varName.equals(varPart.getName())) {
-                            toRemove = i;
-                            break;
-                        }
-                    }
-                }
-                if (toRemove != -1) {
-                    proposeList.remove(toRemove);
-                }
-                proposeVariableDeclarations(proposeList, context, acceptor);
-
-            }
-
-        }
-    }
-
-    /**
-     * Proposes enum-variables to assign.
-     * 
-     * @param context <code>ContentAssistContext</code>
-     * @param acceptor <code>ICompletionProposalAcceptor</code>
-     */
-    @SuppressWarnings("unused")
-    private void proposeEnumsToAssign(ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-        // proposes possible values of the enumeration.
-        VariableDeclarationImpl vardeclImpl = getVarDeclAtDeclarationPart(context.getLastCompleteNode());
-        if (vardeclImpl != null && vardeclImpl.getType() != null && vardeclImpl.getType().getId() != null) {
-            String type = Utils.getQualifiedNameString(vardeclImpl.getType().getId());
-            proposeEnumsToAssign(type, context, acceptor);
-        }
-    }
-    
-    /**
-     * Returns whether {@code type} is a usable type.
-     * 
-     * @param type the type
-     * @return {@code true} for usable, {@code false} for unusble
-     */
-    private static boolean isType(String type) {
-        return type != null && type.length() > 0;
-    }
-
-    /**
-     * Proposes enum-variables to assign.
-     * 
-     * @param type the type name, may be 
-     * @param context <code>ContentAssistContext</code>
-     * @param acceptor <code>ICompletionProposalAcceptor</code>
-     */
-    private void proposeEnumsToAssign(String type, ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-        List<Typedef> tdList = getTypeDefs(context);
-        if (tdList != null && !isEmpty(tdList) && isType(type)) {
-            for (Typedef var : tdList) {
-                // If Typedef is an enum
-                if (var.getTEnum() != null) {
-                    TypedefEnum tEnum = var.getTEnum();
-                    if (tEnum.getName().equals(type)) {
-                        EList<TypedefEnumLiteral> literals = tEnum.getLiterals();
-                        for (TypedefEnumLiteral literal : literals) {
-                            StyledString toDisplay = new StyledString(literal.getName());
-                            toDisplay.append(" : " + type, StyledString.QUALIFIER_STYLER);
-                            String toEditor = type + "." + literal.getName() + ";";
-                            ICompletionProposal proposal = createCompletionProposal(toEditor, toDisplay,
-                                            imageHelper.getImage(Images.NAME_ENUM_LITERAL), context);
-                            acceptor.accept(proposal);
-                        }
-                    }
-                }
-            }
-        }
-        
-    }
-
-    /**
-     * Proposes already declared variables while assigning a value to a variable
-     * 
-     * @param context ContentAssistContext
-     * @param acceptor ICompletionProposalAcceptor
-     */
-    @SuppressWarnings("unused")
-    private void proposeDecisionVariablesToAssign(ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-        VariableDeclaration declaration = getVarDeclAtDeclarationPart(context.getCurrentNode());
-        if (declaration != null && declaration.getType() != null) {
-            String type = null;
-            if (declaration.getType().getId() != null) {
-                type = Utils.getQualifiedNameString(declaration.getType().getId());
-            } else {
-                if (declaration.getType().getType() != null) {
-                    type = declaration.getType().getType().getType();
-                }
-            }
-            proposeDecisionVariablesToAssign(type, declaration.getDecls().get(0).getName(), context, acceptor);
-        }
-    }
-
-    /**
-     * Proposes already declared variables while assigning a value to a variable
-     * 
-     * @param type the basic/first declaration type, may be empty or <b>null</b> then nothing happens
-     * @param actualType the actual declaration type, may be {@code type}, may be empty or <b>null</b> then nothing 
-     *   happens
-     * @param context ContentAssistContext
-     * @param acceptor ICompletionProposalAcceptor
-     */
-    private void proposeDecisionVariablesToAssign(String type, String actualType, ContentAssistContext context, 
-        ICompletionProposalAcceptor acceptor) {
-        if (isType(type) && isType(actualType)) {
-            // proposing operations
-            // TODO rely on ExpressionProposalProvider here!!
-            List<StyledString> proposalList = getOperationsForReturnType(type);
-            if (!isEmpty(proposalList)) {
-                for (StyledString display : proposalList) {
-                    String toEditor = display.getString().substring(0, display.getString().indexOf(":") - 1);
-                    ICompletionProposal proposal = createCompletionProposal(toEditor, display,
-                        imageHelper.getImage(Images.NAME_OPERATION), context);
-                    acceptor.accept(proposal);
-                }
-            }
-            // proposing variables
-            List<VariableDeclaration> varList = getDecisionVarsForType(type, context);
-            if (!isEmpty(varList)) {
-                VariableDeclaration toRemoveObject = null;
-                for (int k = 0; k < varList.size(); k++) {
-                    VariableDeclaration var = varList.get(k);
-                    for (int i = 0; i < var.getDecls().size(); i++) {
-                        String varType = var.getDecls().get(i).getName();
-                        if (varType.equals(actualType)) {
-                            toRemoveObject = var;
-                        }
-                    }
-                }
-                if (toRemoveObject != null) {
-                    varList.remove(toRemoveObject);
-                }
-                proposeVariableDeclarations(varList, context, acceptor);
-            }
-        }
-        
-    }
-
-    
-    /**
-     * proposes all <code>Typedef</code>-objects which are inside of the tdList.
-     * 
-     * @param tdList
-     *            <code>List&lt;Typedef&gt;</code>, with all <code>Typedef</code>
-     *            -objects.
-     * @param context
-     *            <code>ContentAssistContext</code>
-     * @param acceptor
-     *            <code>ICompletionProposalAcceptor</code>
-     */
-    private void proposeTypedefs(List<Typedef> tdList, ContentAssistContext context,
-                    ICompletionProposalAcceptor acceptor) {
-        if (tdList != null) {
-            for (Typedef var : tdList) {
-                // If Typedef is a Compound
-                if (var.getTCompound() != null) {
-                    StyledString displayName = new StyledString();
-                    String varType = "compound";
-                    String varName = var.getTCompound().getName();
-                    displayName.append(var.getTCompound().getName());
-                    displayName.append(" : " + varType, StyledString.QUALIFIER_STYLER);
-
-                    acceptor.accept(createCompletionProposal(varName + " ", displayName,
-                                    imageHelper.getImage(Images.NAME_COMPOUND), context));
-                    varName = "";
-                }
-                // If Typedef is an Enum
-                if (var.getTEnum() != null) {
-                    StyledString displayName = new StyledString();
-                    String varType = "enum";
-                    String varName = var.getTEnum().getName();
-                    displayName.append(var.getTEnum().getName());
-                    displayName.append(" : " + varType, StyledString.QUALIFIER_STYLER);
-
-                    acceptor.accept(createCompletionProposal(varName + " ", displayName,
-                                    imageHelper.getImage(Images.NAME_ENUM), context));
-                    varName = "";
-                }
-                // If Typedef is a Typedefinition
-                if (var.getTMapping() != null) {
-                    StyledString displayName = new StyledString();
-                    String varType = "typedef";
-                    String varName = var.getTMapping().getNewType();
-                    displayName.append(var.getTMapping().getNewType());
-                    displayName.append(" : " + varType, StyledString.QUALIFIER_STYLER);
-
-                    acceptor.accept(createCompletionProposal(varName + " ", displayName,
-                                    imageHelper.getImage(Images.NAME_TYPEDEF), context));
-                    varName = "";
-                }
-            }
-        }
-    }
-
-    /**
-     * proposes all <code>VariableDeclaration</code>, which are inside of the
-     * dvList.
-     * 
-     * @param dvList
-     *            <code>List&lt;VariableDeclaration&gt;</code> with all variables.
-     * @param context
-     *            <code>ContentAssistContext</code>
-     * @param acceptor
-     *            <code>ICompletionProposalAcceptor</code>
-     */
-    private void proposeVariableDeclarations(List<VariableDeclaration> dvList, ContentAssistContext context,
-                    ICompletionProposalAcceptor acceptor) {
-        if (dvList != null) {
-            for (VariableDeclaration var : dvList) {
-                for (int i = 0; i < var.getDecls().size(); i++) {
-                    StyledString displayName = new StyledString();
-                    String varType = ModelUtility.stringValue(var.getType());
-                    String varName = var.getDecls().get(i).getName();
-                    displayName.append(var.getDecls().get(i).getName());
-                    displayName.append(" : " + varType, StyledString.QUALIFIER_STYLER);
-
-                    acceptor.accept(createCompletionProposal(varName + ";", displayName,
-                                    imageHelper.getImage(Images.NAME_VARIABLE), context));
-                }
-            }
-        }
-    }
-
-    /**
-     * proposes all declared compounds while refining one. Should never used
-     * except for that case. Could be end in an error, otherwise.
-     * 
-     * @param acceptor
-     *            <code>ICompletionProposalAcceptor</code> to propose.
-     * @param context
-     *            <code>ContentAssistContext</code>
-     */
-    private void proposeAllDeclaredCompoundsForSuper(ICompletionProposalAcceptor acceptor,
-                    ContentAssistContext context) {
-        List<Typedef> tdList = getTypeDefs(context);
-        if (tdList != null) {
-            for (Typedef var : tdList) {
-                // If Typedef is a Compound
-                if (var.getTCompound() != null) {
-                    StyledString displayName = new StyledString();
-                    String varType = "compound";
-                    String varName = var.getTCompound().getName();
-                    // filter itself as suggest
-                    TypedefCompoundImpl compDef = null;
-                    if (context.getLastCompleteNode().getSemanticElement() instanceof TypedefCompoundImpl) {
-                        compDef = (TypedefCompoundImpl) context.getLastCompleteNode().getSemanticElement();
-                        if (!compDef.getName().equals(varName)) {
-                            displayName.append(var.getTCompound().getName());
-                            displayName.append(" : " + varType, StyledString.QUALIFIER_STYLER);
-
-                            acceptor.accept(createCompletionProposal(varName, displayName,
-                                            imageHelper.getImage(Images.NAME_COMPOUND), 600, context.getPrefix(),
-                                            context));
-                            varName = "";
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * automatically completes a compound-assign with all specified variables in
-     * the declaration.
-     * 
-     * @param context
-     *            ContentAssistContext
-     * @param acceptor
-     *            ICompletionProposalAcceptor
-     */
-    private void autocompleteCompoundAssign(ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-        // propose the variables
-        VariableDeclarationImpl vardeclImpl = getVarDeclAtDeclarationPart(context.getLastCompleteNode());
-        List<VariableDeclarationImpl> varList = null;
-        if (vardeclImpl != null && vardeclImpl.getType() != null && vardeclImpl.getType().getId() != null) {
-            List<Typedef> tdList = getTypeDefs(context);
-            if (tdList != null && !isEmpty(tdList)) {
-                varList = new ArrayList<VariableDeclarationImpl>();
-                for (Typedef var : tdList) {
-                    // If Typedef is a compound
-                    if (var.getTCompound() != null) {
-                        TypedefCompound tCompound = var.getTCompound();
-                        String vardeclType = Utils.getQualifiedNameString(vardeclImpl.getType().getId());
-                        String compoundType = tCompound.getName();
-                        if (vardeclType.equals(compoundType)) {
-                            // Check if compound has super or not
-                            if (tCompound.getSuper() != null && !tCompound.getSuper().equals("null")) {
-                                List<TypedefCompound> superCompound = getCompoundDeclarationsByNames(
-                                                tCompound.getSuper(), context);
-                                for (TypedefCompound tc : superCompound) {
-                                    if (null != tc) {
-                                        EList<EObject> compoundElements = tc.getElements();
-                                        if (!isEmpty(compoundElements)) {
-                                            for (EObject eObject : compoundElements) {
-                                                if (eObject instanceof VariableDeclarationImpl) {
-                                                    VariableDeclarationImpl varDec = (VariableDeclarationImpl) eObject;
-                                                    varList.add(varDec);
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // add vars of the compound
-                            EList<EObject> compoundElements = tCompound.getElements();
-                            if (!isEmpty(compoundElements)) {
-                                for (EObject eObject : compoundElements) {
-                                    if (eObject instanceof VariableDeclarationImpl) {
-                                        VariableDeclarationImpl varDec = (VariableDeclarationImpl) eObject;
-                                        varList.add(varDec);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (!isEmpty(varList)) {
-            StyledString toDisplay = new StyledString("Autocomplete compounddeclaration");
-            String toEditor = "{ \n";
-            for (VariableDeclarationImpl var : varList) {
-                for (VariableDeclarationPart varPart : var.getDecls()) {
-                    toEditor += "    " + varPart.getName() + " = \n";
-                }
-            }
-            toEditor += "    }";
-            ConfigurableCompletionProposal proposal = super.doCreateProposal(toEditor, toDisplay,
-                            imageHelper.getImage(Images.NAME_COMPOUND), 0, context);
-            proposal.setAutoInsertable(true);
-            acceptor.accept(proposal);
-        }
-
-    }
-    
-
-    // Maybe useful for some case.
-    // /**
-    // * propose all registered operations.
-    // * @return <code>List<StyledString></code> with all operations, ready to
-    // show.
-    // * Maybe <b>null</b>.
-    // */
-    // private List<StyledString> proposeAllOperations() {
-    // List<StyledString> result = null;
-    // List<Operation> operationList = getAllOperationsCleaned();
-    // if (!isEmpty(operationList)) {
-    // result = new ArrayList<StyledString>();
-    // for (Operation operation : operationList) {
-    // StyledString display = new StyledString();
-    // String name = operation.getName();
-    // boolean hasParameter = false;
-    // display.append(name + "(");
-    // //setup parameters
-    // if (operation.getParameterCount() > 0) {
-    // for (int i = 0; i < operation.getParameterCount(); i++) {
-    // IDatatype parameter = operation.getParameter(i);
-    // if (parameter != null && parameter.getName() != null
-    // && parameter.getType() != null
-    // && parameter.getType().getName() != null) {
-    // String paramName = "parameter" + i;
-    // String paramType = parameter.getType().getName();
-    // display.append(paramType + " " + paramName + ", ");
-    // }
-    // }
-    // hasParameter = true;
-    // }
-    // if (hasParameter) {
-    // String tempdisplay = display.getString();
-    // tempdisplay = tempdisplay.substring(0,
-    // tempdisplay.length() - 2);
-    // display = new StyledString();
-    // display.append(tempdisplay);
-    // }
-    // display.append(")");
-    // display.append(" : " + operation.getReturns());
-    // result.add(display);
-    // }
-    // }
-    // return result;
-    // }
-    //
-    // /**
-    // * proposes all <code>VariableDeclarationImpl</code>, which are inside of
-    // the dvList.
-    // * @param dvList <code>List<VariableDeclarationImpl></code> with all
-    // variables.
-    // * @param context <code>ContentAssistContext</code>
-    // * @param acceptor <code>ICompletionProposalAcceptor</code>
-    // */
-    // private void
-    // proposeVariableDeclarationsImpl(List<VariableDeclarationImpl> dvList,
-    // ContentAssistContext context, ICompletionProposalAcceptor acceptor) {
-    // if (dvList != null) {
-    // for (VariableDeclaration var : dvList) {
-    // for (int i = 0; i < var.getDecls().size(); i++) {
-    // StyledString displayName = new StyledString();
-    // String varType = ModelUtility.stringValue(var.getType());
-    // String varName = var.getDecls().get(i).getName();
-    // displayName.append(var.getDecls().get(i).getName());
-    // displayName.append(" : " + varType,
-    // StyledString.QUALIFIER_STYLER);
-    //
-    // acceptor.accept(createCompletionProposal(varName + ";",
-    // displayName,
-    // imageHelper.getImage(Images.NAME_VARIABLE), context));
-    // }
-    // }
-    // }
-    // }
-    //
-    // /**
-    // * @param context
-    // * @param acceptor
-    // */
-    // private void suggestDeclaredTypeDefs(ContentAssistContext context,
-    // ICompletionProposalAcceptor acceptor ) {
-    // // suggest Typedefs (Compound, Enum, Typedef)
-    // List<Typedef> tdList = getTypeDefs(context);
-    // if (tdList != null) {
-    // for (Typedef var : tdList) {
-    // // If Typedef is a Compound
-    // if (var.getTCompound() != null) {
-    // StyledString displayName = new StyledString();
-    // String varType = "compound";
-    // String varName = var.getTCompound().getName();
-    // displayName.append(var.getTCompound().getName());
-    // displayName.append(" : " + varType, StyledString.QUALIFIER_STYLER);
-    //
-    // acceptor.accept(createCompletionProposal(varName + " ",
-    // displayName,
-    // imageHelper.getImage(Images.NAME_COMPOUND), 600, context.getPrefix(),
-    // context));
-    // varName = "";
-    // }
-    // // If Typedef is an Enum
-    // if (var.getTEnum() != null) {
-    // StyledString displayName = new StyledString();
-    // String varType = "enum";
-    // String varName = var.getTEnum().getName();
-    // displayName.append(var.getTEnum().getName());
-    // displayName.append(" : " + varType,
-    // StyledString.QUALIFIER_STYLER);
-    //
-    // acceptor.accept(createCompletionProposal(varName + " ",
-    // displayName,
-    // imageHelper.getImage(Images.NAME_ENUM), 600, context.getPrefix(),
-    // context));
-    // varName = "";
-    // }
-    // // If Typedef is a Typedefinition
-    // if (var.getTMapping() != null) {
-    // StyledString displayName = new StyledString();
-    // String varType = "typedef";
-    // String varName = var.getTMapping().getNewType();
-    // displayName.append(var.getTMapping().getNewType());
-    // displayName.append(" : " + varType,
-    // StyledString.QUALIFIER_STYLER);
-    //
-    // acceptor.accept(createCompletionProposal(varName + " ",
-    // displayName,
-    // imageHelper.getImage(Images.NAME_TYPEDEF), 600, context.getPrefix(),
-    // context));
-    // varName = "";
-    // }
-    // }
-    // }
-    // }
 }

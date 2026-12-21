@@ -2,6 +2,7 @@ package net.ssehub.easy.dslCore.ui;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.StringReader;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
@@ -17,6 +18,7 @@ import org.eclipse.jface.text.contentassist.ICompletionProposal;
 import org.eclipse.jface.viewers.ISelectionProvider;
 import org.eclipse.jface.viewers.LabelProvider;
 import org.eclipse.swt.graphics.Point;
+import org.eclipse.xtext.parser.IParser;
 import org.eclipse.xtext.resource.IResourceFactory;
 import org.eclipse.xtext.resource.XtextResource;
 import org.eclipse.xtext.ui.IImageHelper;
@@ -147,6 +149,142 @@ public class ContentAssistTest {
             .map(ICompletionProposal::getDisplayString).toList();
         Assert.assertTrue(proposals.toString(), proposals.contains("blue : Color"));
         Assert.assertTrue(proposals.toString(), proposals.contains("red : Color"));
+    }
+
+    /**
+     * Checks the IVML header and restricted imports, including partial keywords.
+     *
+     * @throws IOException if a test project cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testIvmlHeader() throws IOException, ReflectiveOperationException {
+        checkIvmlCompletion("pro^", "pro^", "project <name> {\n}");
+        String base = "project Base { interface Public {} } ";
+        checkIvmlCompletion(base + "project P { import Ba^; }", "Ba^", "Base");
+        checkIvmlCompletion(base + "project P { insert Base::Pu^; }", "Pu^", "Public");
+        checkIvmlCompletion(base + "project P { conflicts Ba^; }", "Ba^", "Base");
+        checkIvmlCompletion("project P { ins^ }", "ins^", "insert <Project>;");
+        checkIvmlCompletion("project P { imp^ }", "imp^", "import <Project>::<Interface>;");
+        checkIvmlCompletion("project P { con^ }", "con^", "conflicts <Project>;");
+        checkIvmlCompletion("project P { imp^ }", "imp^", "import <Project> with (version >= v1.0);");
+    }
+
+    /**
+     * Checks declaration forms and the distinction between project and compound bodies.
+     *
+     * @throws IOException if a test project cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testIvmlDeclarations() throws IOException, ReflectiveOperationException {
+        checkIvmlCompletion("project P { abs^ }", "abs^", "abstract compound <name> { }");
+        checkIvmlCompletion("project P { def^ }", "def^", "def static <Type> <name>() = <Expression>;");
+        checkIvmlCompletion("project P { ann^ }", "ann^", "annotate <Type> <name> to .;");
+        checkIvmlCompletion("project P { compound C { con^ } }", "con^", "const <Type> <name> = <Value>;");
+        checkIvmlCompletion("project P { compound C { An^ } }", "An^", "Any <name>;");
+        String text = "project P { compound C { ^ } }";
+        List<String> labels = getIvmlProposals(new Document(text.replace("^", "")), text.indexOf('^')).stream()
+            .map(ICompletionProposal::getDisplayString).toList();
+        for (String invalid : List.of("freeze ", "def ", "attribute ", "annotate ", "refBy(<RefType>)")) {
+            Assert.assertFalse(labels.toString(), labels.stream().anyMatch(label -> label.startsWith(invalid)));
+        }
+    }
+
+    /**
+     * Checks expression proposals and punctuation in partially completed declarations.
+     *
+     * @throws IOException if a test project cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testIvmlExpressionTemplates() throws IOException, ReflectiveOperationException {
+        checkIvmlCompletion("project P { refTo(Integer) ptr = ref^; }", "ref^", "refBy(<Expression>)");
+        checkIvmlCompletion("project P { Boolean flag = tr^; }", "tr^", "true");
+        checkIvmlCompletion("project P { setOf(In^) items; }", "In^", "Integer");
+        checkIvmlCompletion("project P { enum Color { red, blue }; Color c = re^; }", "re^", "Color.red");
+        checkIvmlCompletion("project P { enum Color { red, blue }; Color c = Color.bl^; }", "bl^", "blue");
+        checkIvmlCompletion("project P { Integer n = if^; }", "if^", "if <Condition> then <Then> else <Else> endif");
+    }
+
+    /**
+     * Checks nested declaration bodies and inheritance in the current editor document.
+     *
+     * @throws IOException if a test project cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testIvmlNestedDeclarations() throws IOException, ReflectiveOperationException {
+        checkIvmlCompletion("project P { compound Base {} compound Child refines Ba^ {} }", "Ba^", "Base");
+        checkIvmlCompletion("project P { assign (a = true) to { seq^ } }", "seq^", "sequenceOf(<Type>) <name>;");
+        checkIvmlCompletion("project P { compound Base { Integer x; } compound C refines Base { Integer y; } "
+            + "C value = ^; }", "^", "{ y = <Value>, x = <Value> }");
+        checkIvmlCompletion("project P { def An^ op() = true; }", "An^", "Any");
+        checkIvmlCompletion("project P { freeze { ^; } }", "^", ".");
+    }
+
+    /**
+     * Checks project sections, expressions and declaration forms after existing elements.
+     *
+     * @throws IOException if a test project cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testIvmlSections() throws IOException, ReflectiveOperationException {
+        checkIvmlCompletion("project P { version v1.0; import Base; con^ }", "con^", "conflicts <Project>;");
+        checkIvmlCompletion("project P { interface I { exp^ } }", "exp^", "export <name>;");
+        checkIvmlCompletion("project P { Integer a; fre^ }", "fre^", "freeze { .; } but (<name> | <Condition>)");
+        checkIvmlCompletion("project P { Integer a; ass^ }", "ass^",
+            "assign (<Attribute> = <Value>) to { <Type> <name>; }");
+        checkIvmlCompletion("project P { def Integer f(Integer n) = n; Integer result = f^; }", "f^", "f(<n>)");
+        checkIvmlCompletion("project P { eval { ev^ } }", "ev^", "eval { <Expression>; }");
+        checkIvmlCompletion("project P { Integer a; con^ }", "con^", "const <Type> <name> = <Value>;");
+    }
+
+    /**
+     * Checks empty lines at the start of a file and before the project closing brace.
+     *
+     * @throws IOException if a test project cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    @Test(timeout = 10000)
+    public void testIvmlBlankLines() throws IOException, ReflectiveOperationException {
+        checkIvmlCompletion("^", "^", "project <name> {\n}");
+        String text = "project P {\n    Integer count;\n    freeze { count; }\n    ^\n}";
+        List<String> labels = getIvmlProposals(new Document(text.replace("^", "")), text.indexOf('^')).stream()
+            .map(ICompletionProposal::getDisplayString).toList();
+        Assert.assertEquals(labels.toString(), 1, labels.stream().filter("Integer <name>;"::equals).count());
+        Assert.assertEquals(labels.toString(), 1, labels.stream().filter("count : Integer"::equals).count());
+        Assert.assertFalse(labels.toString(), labels.stream().anyMatch(label -> label.startsWith("import ")));
+    }
+
+    /**
+     * Applies the actual editor proposal and parses the result with concrete placeholder values.
+     *
+     * @param text the document with a caret
+     * @param prefix the prefix including the caret
+     * @param insertion the expected insertion
+     * @throws IOException if the test project cannot be loaded
+     * @throws ReflectiveOperationException if the headless image helper cannot be installed
+     */
+    private static void checkIvmlCompletion(String text, String prefix, String insertion)
+        throws IOException, ReflectiveOperationException {
+        Document document = new Document(text.replace("^", ""));
+        List<ICompletionProposal> proposals = getIvmlProposals(document, text.indexOf('^'));
+        for (ICompletionProposal proposal : proposals) {
+            Document copy = new Document(document.get());
+            proposal.apply(copy);
+            if (text.replace(prefix, insertion).equals(copy.get())) {
+                String source = copy.get().replace("<Type>", "Integer").replace("<Value>", "1")
+                    .replace("<Condition>", "true").replaceAll("<([A-Za-z]+)>", "$1");
+                Injector injector = IvmlActivator.getInstance().getInjector(IvmlActivator.DE_UNI_HILDESHEIM_SSE_IVML);
+                Assert.assertFalse(source, injector.getInstance(IParser.class).parse(new StringReader(source))
+                    .hasSyntaxErrors());
+                return;
+            }
+        }
+        Assert.fail(text + " missing " + insertion + " in "
+            + proposals.stream().map(ICompletionProposal::getDisplayString).toList());
     }
 
     /**
