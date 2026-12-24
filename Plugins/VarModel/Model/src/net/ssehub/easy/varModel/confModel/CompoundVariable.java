@@ -47,8 +47,9 @@ import net.ssehub.easy.varModel.model.values.ValueFactory;
 
 /**
  * Class for variables of Compounds.
+ * 
  * @author El-Sharkawy
- *
+ * @author ChatGPT codex
  */
 public class CompoundVariable extends StructuredVariable {
     
@@ -320,6 +321,7 @@ public class CompoundVariable extends StructuredVariable {
                 for (String name : itemNames) {
                     nestedElements.remove(name);
                 }
+                cmpType = vType;
             }
             
             for (int i = 0; i < cmpType.getInheritedElementCount(); i++) {

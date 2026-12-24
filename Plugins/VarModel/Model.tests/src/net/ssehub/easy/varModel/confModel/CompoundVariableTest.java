@@ -40,8 +40,9 @@ import net.ssehub.easy.varModel.varModel.testSupport.ProjectTestUtilities;
 
 /**
  * Test class for {@link CompoundVariable}s.
+ * 
  * @author El-Sharkawy
- *
+ * @author ChatGPT codex
  */
 public class CompoundVariableTest {
     
@@ -59,6 +60,42 @@ public class CompoundVariableTest {
     private Compound cmpType3;
     private DecisionVariableDeclaration cmp1;
     private Constraint constraint;
+    
+    /** Tests an operand introduced by a refinement and assigned a different concrete type.
+     * @throws ConfigurationException if assignment fails
+     * @throws ValueDoesNotMatchTypeException if value creation fails
+     */
+    @Test
+    public void testRefinedOperand() throws ConfigurationException, ValueDoesNotMatchTypeException {
+        Project model = new Project("Operations");
+        Compound operation = new Compound("DataOperation", model, true);
+        model.add(operation);
+        Compound access = new Compound("DataFieldAccess", model, operation);
+        access.add(new DecisionVariableDeclaration("field", IntegerType.TYPE, access));
+        model.add(access);
+        Compound constant = new Compound("Constant", model, true, operation);
+        model.add(constant);
+        Compound integer = new Compound("IntegerConstant", model, constant);
+        integer.add(new DecisionVariableDeclaration("value", IntegerType.TYPE, integer));
+        model.add(integer);
+        Compound condition = new Compound("Condition", model, true);
+        model.add(condition);
+        Compound binary = new Compound("Binary", model, condition);
+        binary.add(new DecisionVariableDeclaration("leftOperand", operation, binary));
+        binary.add(new DecisionVariableDeclaration("rightOperand", operation, binary));
+        model.add(binary);
+        DecisionVariableDeclaration test = new DecisionVariableDeclaration("condition", condition, model);
+        model.add(test);
+        IDecisionVariable variable = new Configuration(model).getDecision(test);
+        Value left = ValueFactory.createValue(access, new Object[] {"field", 2});
+        Value right = ValueFactory.createValue(integer, new Object[] {"value", 3});
+        variable.setValue(ValueFactory.createValue(binary, new Object[] {
+            "leftOperand", left, "rightOperand", right}), AssignmentState.ASSIGNED);
+        IDecisionVariable operand = variable.getNestedElement(1);
+        Assert.assertEquals(integer, operand.getValue().getType());
+        Assert.assertEquals("value", operand.getNestedElement(0).getDeclaration().getName());
+        Assert.assertEquals(ValueFactory.createValue(IntegerType.TYPE, 3), operand.getNestedElement(0).getValue());
+    }
     
     /**
      * SetUp method: creates an empty project together with a configuration.
