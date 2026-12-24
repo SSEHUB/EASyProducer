@@ -774,6 +774,16 @@ public abstract class ModelManagement <M extends IModel> {
     // ----------------------- package local functionality needed by ModelRepository ------------
 
     /**
+     * Avoids a separate traversal of all model locations when progress is ignored.
+     *
+     * @param observer the progress observer
+     * @return the file count for progress reporting, or zero if unobserved
+     */
+    private int countFilesForProgress(ProgressObserver observer) {
+        return observer == ProgressObserver.NO_OBSERVER ? 0 : locations.countFilesInLocations();
+    }
+
+    /**
      * Registers a model loader and updates the model information
      * provided by the loader.
      * 
@@ -788,7 +798,7 @@ public abstract class ModelManagement <M extends IModel> {
         StringBuilder errors = new StringBuilder();
         ModelInfoHolder<M> holder = new ModelInfoHolder<M>(availableModels);
         ObservableTask task = new ObservableTask("register model loader", 
-            locations.countFilesInLocations(), observer);
+            countFilesForProgress(observer), observer);
         int locationsCount = locations.getLocationCount();
         if (locationsCount > 0) {
             Set<Location> done = new HashSet<Location>();
@@ -920,7 +930,7 @@ public abstract class ModelManagement <M extends IModel> {
         
         // update model information objects by adding unknown ones
         ObservableTask subtask = new ObservableTask("update model information", 
-            locations.countFilesInLocations(), observer, task);
+            countFilesForProgress(observer), observer, task);
         Set<File> done = new HashSet<File>();
         locations.scan(file, holder, null, subtask, done);
         done = null; // release

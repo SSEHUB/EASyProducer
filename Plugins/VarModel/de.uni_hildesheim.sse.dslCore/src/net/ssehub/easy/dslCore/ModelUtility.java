@@ -1301,7 +1301,7 @@ public abstract class ModelUtility <E extends EObject, R extends IModel> impleme
      * @see #getExtension()
      */
     protected boolean handles(File location) {
-        return location.isFile() && location.getName().endsWith("." + getExtension());        
+        return location.getName().endsWith("." + getExtension()) && location.isFile();
     }
 
     @Override
